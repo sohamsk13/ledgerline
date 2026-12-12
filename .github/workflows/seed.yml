@@ -1,0 +1,22 @@
+name: seed
+on:
+  push:
+    paths:
+      - seed.b64
+permissions:
+  contents: write
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project files
+        run: |
+          base64 -d seed.b64 > /tmp/seed.tar.gz
+          tar xzf /tmp/seed.tar.gz -C .
+          rm -f seed.b64 .github/workflows/seed.yml
+          git config user.name "sohamsk13"
+          git config user.email "sohamkulkarni1340@gmail.com"
+          git add -A
+          git commit -m "Import ledgerline service: transfer API, ledger entries, outbox relay"
+          git push
