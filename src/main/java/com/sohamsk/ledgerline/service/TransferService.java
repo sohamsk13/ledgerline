@@ -19,6 +19,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,15 +35,17 @@ public class TransferService {
     private final LedgerEntryRepository entries;
     private final OutboxEventRepository outbox;
     private final TransactionTemplate transaction;
+    private final MeterRegistry registry;
 
     public TransferService(AccountRepository accounts, TransferRepository transfers,
                            LedgerEntryRepository entries, OutboxEventRepository outbox,
-                           TransactionTemplate transaction) {
+                           TransactionTemplate transaction, MeterRegistry registry) {
         this.accounts = accounts;
         this.transfers = transfers;
         this.entries = entries;
         this.outbox = outbox;
         this.transaction = transaction;
+        this.registry = registry;
     }
 
     @Transactional
@@ -83,9 +88,13 @@ public class TransferService {
             return replay(replay.get(), requestHash, idempotencyKey);
         }
 
+        Timer.Sample sample = Timer.start(this.registry);
         try {
-            return transaction.execute(status -> post(request, requestHash, idempotencyKey));
+            TransferResponse response = transaction.execute(status -> post(request, requestHash, idempotencyKey));
+            sample.stop(this.registry.timer("ledgerline.transfers.duration"));
+            return response;
         } catch (DataIntegrityViolationException race) {
+            sample.stop(this.registry.timer("ledgerline.transfers.duration"));
             Transfer winner = transfers.findByIdempotencyKey(idempotencyKey)
                     .orElseThrow(() -> new IllegalStateException(
                             "Idempotency key " + idempotencyKey + " conflicted but no transfer was stored", race));
@@ -111,6 +120,7 @@ public class TransferService {
                             + from.getCurrency() + "/" + to.getCurrency());
         }
         if (from.getBalanceMinor() < request.amountMinor()) {
+            count("ledgerline.transfers.insufficient_funds");
             throw new LedgerException.InsufficientFunds(
                     "Account " + fromId + " holds " + from.getBalanceMinor() + " minor units, transfer needs "
                             + request.amountMinor());
@@ -128,16 +138,23 @@ public class TransferService {
                 new LedgerEntry(transfer.getId(), toId, Direction.CREDIT, request.amountMinor())));
 
         outbox.save(new OutboxEvent(transfer.getId(), "transfer.completed", payload(transfer)));
+        count("ledgerline.transfers.completed");
 
         return TransferResponse.forTransfer(transfer, false);
     }
 
     private TransferResponse replay(Transfer existing, String requestHash, String idempotencyKey) {
         if (!existing.getRequestHash().equals(requestHash)) {
+            count("ledgerline.transfers.conflict");
             throw new LedgerException.IdempotencyConflict(
                     "Idempotency key " + idempotencyKey + " was already used for a different transfer");
         }
+        count("ledgerline.transfers.replayed");
         return TransferResponse.forTransfer(existing, true);
+    }
+
+    private void count(String name) {
+        Counter.builder(name).register(this.registry).increment();
     }
 
     private Account lock(UUID id) {

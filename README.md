@@ -66,6 +66,22 @@ Tests run against in-memory H2 in PostgreSQL mode with the same Flyway migration
 mvn test
 ```
 
+## Observability
+
+Actuator is on, with `health`, `info` and `metrics` exposed.
+
+| Meter | Meaning |
+| --- | --- |
+| `ledgerline.transfers.completed` | transfers that moved money |
+| `ledgerline.transfers.replayed` | retries answered with the original transfer |
+| `ledgerline.transfers.conflict` | a key reused with a different body |
+| `ledgerline.transfers.insufficient_funds` | transfers refused for funds |
+| `ledgerline.transfers.duration` | posting latency |
+| `ledgerline.outbox.unpublished` | committed events not yet relayed (outbox lag) |
+
+The replay counter is the one to watch after a client deploy: a jump means the client is retrying, which is
+fine, but a replay rate near the completion rate means something upstream is timing out and re-sending.
+
 ## Design decisions
 
 **Double-entry, not a balance column update.** Each transfer writes a DEBIT leg and a CREDIT leg to
@@ -120,9 +136,10 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 | `TransferApiTest` | HTTP status codes: 201 then 200 on replay, 409 on insufficient funds, 400 without a key |
 | `ConcurrencyTest` | opposing transfers do not deadlock; duplicate requests move money exactly once |
 | `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta |
+| `MetricsTest` | each outcome increments its own counter; the outbox gauge reports lag |
 
 ## Next
 
 - Integration tests against real PostgreSQL with Testcontainers
 - Authentication and per-account authorization
-- Metrics for replay rate, conflict rate and outbox lag
+- A reconciliation job on a schedule, with drift reported as a metric
