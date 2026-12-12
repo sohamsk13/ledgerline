@@ -1,0 +1,63 @@
+package com.sohamsk.ledgerline.service;
+
+import com.sohamsk.ledgerline.api.ReconciliationReport;
+import com.sohamsk.ledgerline.domain.Account;
+import com.sohamsk.ledgerline.repo.AccountRepository;
+import com.sohamsk.ledgerline.repo.LedgerEntryRepository;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Rebuilds every balance from the ledger and reports accounts whose stored balance disagrees.
+ *
+ * <p>The balance column is a cache: it exists so a transfer does not have to sum a full history to
+ * check funds. The ledger entries are the record. If the two ever disagree, this job says which
+ * accounts drifted and by how much, which is the check that catches a bug before a customer does.
+ */
+@Service
+public class ReconciliationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
+
+    private final AccountRepository accounts;
+    private final LedgerEntryRepository entries;
+
+    public ReconciliationService(AccountRepository accounts, LedgerEntryRepository entries) {
+        this.accounts = accounts;
+        this.entries = entries;
+    }
+
+    @Transactional(readOnly = true)
+    public ReconciliationReport reconcile() {
+        Map<UUID, Long> netByAccount = new HashMap<>();
+        for (LedgerEntryRepository.AccountNet net : entries.netMovementByAccount()) {
+            netByAccount.put(net.getAccountId(), net.getNetMinor() == null ? 0L : net.getNetMinor());
+        }
+
+        List<Account> all = accounts.findAll();
+        List<ReconciliationReport.Drift> drifts = new ArrayList<>();
+        for (Account account : all) {
+            long expected = account.getOpeningBalanceMinor() + netByAccount.getOrDefault(account.getId(), 0L);
+            if (expected != account.getBalanceMinor()) {
+                drifts.add(new ReconciliationReport.Drift(account.getId(), account.getBalanceMinor(), expected,
+                        account.getBalanceMinor() - expected));
+            }
+        }
+
+        ReconciliationReport report = new ReconciliationReport(Instant.now(), all.size(), List.copyOf(drifts));
+        if (report.balanced()) {
+            log.info("reconciliation clean across {} accounts", report.accountsChecked());
+        } else {
+            log.warn("reconciliation found {} drifted accounts out of {}", drifts.size(), all.size());
+        }
+        return report;
+    }
+}

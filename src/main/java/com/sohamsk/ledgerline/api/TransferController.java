@@ -1,5 +1,6 @@
 package com.sohamsk.ledgerline.api;
 
+import com.sohamsk.ledgerline.service.ReconciliationService;
 import com.sohamsk.ledgerline.service.TransferService;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -18,9 +19,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TransferController {
 
     private final TransferService transfers;
+    private final ReconciliationService reconciliation;
 
-    public TransferController(TransferService transfers) {
+    public TransferController(TransferService transfers, ReconciliationService reconciliation) {
         this.transfers = transfers;
+        this.reconciliation = reconciliation;
     }
 
     @PostMapping("/accounts")
@@ -46,5 +49,10 @@ public class TransferController {
     @GetMapping("/transfers/{id}")
     public TransferResponse transfer(@PathVariable UUID id) {
         return transfers.transfer(id);
+    }
+
+    @GetMapping("/reconciliation")
+    public ReconciliationReport reconciliation() {
+        return reconciliation.reconcile();
     }
 }

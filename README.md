@@ -17,6 +17,8 @@ Java 21, Spring Boot 3, PostgreSQL, Flyway, JPA.
   in opposite directions cannot deadlock and two spends cannot both pass the funds check.
 - A transactional outbox records `transfer.completed` in the same transaction as the money movement, and a
   scheduled relay publishes it afterwards. A committed transfer can never exist without its event.
+- `GET /api/v1/reconciliation` rebuilds every balance from the ledger entries and reports any account
+  whose stored balance disagrees, with the exact delta.
 
 ## API
 
@@ -46,6 +48,7 @@ id. Change the amount and keep the key and you get `409 idempotency_conflict`.
 | `GET /api/v1/accounts/{id}` | Current balance |
 | `POST /api/v1/transfers` | Move money, idempotent on the `Idempotency-Key` header |
 | `GET /api/v1/transfers/{id}` | Transfer status |
+| `GET /api/v1/reconciliation` | Rebuild balances from the ledger and report drift |
 
 Errors come back with a stable `code` (`insufficient_funds`, `currency_mismatch`, `idempotency_conflict`,
 `account_not_found`, `invalid_transfer`) so clients can branch on the code instead of the message.
@@ -57,7 +60,7 @@ docker compose up -d          # PostgreSQL 16 on 5432
 mvn spring-boot:run           # Flyway migrates on startup, service on 8080
 ```
 
-Tests run against in-memory H2 in PostgreSQL mode with the same Flyway migration:
+Tests run against in-memory H2 in PostgreSQL mode with the same Flyway migrations:
 
 ```bash
 mvn test
@@ -69,15 +72,27 @@ mvn test
 `ledger_entries`. The two legs of a transfer always sum to zero, so the ledger can be reconciled and a
 balance can be rebuilt from its entries rather than trusted as a mutable number.
 
+**The balance column is a cache.** `accounts.balance_minor` exists so a transfer does not have to sum a
+full history to check funds. The entries are the record. Reconciliation exists to prove the two agree, and
+it reports the accounts where they do not, with the delta, instead of silently rewriting anything.
+
+**Opening balance is data, not an assumption.** An account created with a starting balance has no ledger
+entries for it, so without a stored `opening_balance_minor` every account would look drifted on the first
+reconciliation run. It is its own column (added in `V2`), not inferred from the current balance.
+
 **Idempotency key plus request hash.** The key alone is not enough: if a client reuses a key with a
 different amount, returning the original transfer would silently drop the second request. The service
 stores a SHA-256 hash of the transfer body next to the key and compares it, so a real retry replays and a
-mistaken reuse conflicts. A concurrent duplicate that loses the unique-constraint race is caught and
-treated as a replay.
+mistaken reuse conflicts. Two identical requests that arrive at the same moment race on the unique key:
+the loser's insert fails, and because the posting runs in an explicit transaction, that failure is caught
+outside it and resolved as a replay of the winner. Catching it inside the transaction would leave it
+rollback-only and the re-read would fail.
 
 **Deterministic lock order.** Accounts are locked by ascending id, not in the order they appear in the
 request. Two transfers between the same pair in opposite directions would otherwise take the same two row
-locks in opposite order and deadlock under load.
+locks in opposite order and deadlock under load. `ConcurrencyTest` runs twenty rounds of opposing transfers
+started from the same latch and asserts that both sides complete, that the total across the pair is
+unchanged, and that reconciliation still balances afterwards.
 
 **Transactional outbox.** Writing the event and the money in one transaction removes the dual-write
 problem. The relay is at-least-once: an event is marked published only after the hand-off, so a crash
@@ -90,16 +105,24 @@ between the two re-sends rather than drops.
 
 ```
 src/main/java/com/sohamsk/ledgerline
-  api/       HTTP layer: controller, request/response records, error mapping
+  api/       HTTP layer: controller, request/response records, error mapping, reconciliation report
   domain/    Account, Transfer, LedgerEntry, OutboxEvent
-  repo/      Spring Data repositories, including the locking account lookup
-  service/   TransferService (the posting logic) and OutboxPublisher (the relay)
-src/main/resources/db/migration/V1__init.sql
+  repo/      Spring Data repositories, including the locking lookup and the net-movement aggregate
+  service/   TransferService (posting), ReconciliationService (ledger vs balance), OutboxPublisher (relay)
+src/main/resources/db/migration/   V1 schema, V2 opening balance
 ```
+
+## Tests
+
+| Test | What it pins down |
+| --- | --- |
+| `TransferServiceTest` | posting, replay, conflicting reuse, insufficient funds, currency mismatch, self-transfer |
+| `TransferApiTest` | HTTP status codes: 201 then 200 on replay, 409 on insufficient funds, 400 without a key |
+| `ConcurrencyTest` | opposing transfers do not deadlock; duplicate requests move money exactly once |
+| `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta |
 
 ## Next
 
 - Integration tests against real PostgreSQL with Testcontainers
 - Authentication and per-account authorization
-- A reconciliation job that rebuilds balances from ledger entries and reports drift
 - Metrics for replay rate, conflict rate and outbox lag

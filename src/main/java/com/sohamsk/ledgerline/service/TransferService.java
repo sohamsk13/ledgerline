@@ -17,10 +17,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class TransferService {
@@ -29,13 +31,16 @@ public class TransferService {
     private final TransferRepository transfers;
     private final LedgerEntryRepository entries;
     private final OutboxEventRepository outbox;
+    private final TransactionTemplate transaction;
 
     public TransferService(AccountRepository accounts, TransferRepository transfers,
-                           LedgerEntryRepository entries, OutboxEventRepository outbox) {
+                           LedgerEntryRepository entries, OutboxEventRepository outbox,
+                           TransactionTemplate transaction) {
         this.accounts = accounts;
         this.transfers = transfers;
         this.entries = entries;
         this.outbox = outbox;
+        this.transaction = transaction;
     }
 
     @Transactional
@@ -64,17 +69,31 @@ public class TransferService {
      * <p>The idempotency key makes retries safe: the same key with the same body returns the
      * original transfer instead of moving money twice, and the same key with a different body is
      * rejected rather than silently applied.
+     *
+     * <p>The posting runs in an explicit transaction so a duplicate that loses the race on the
+     * unique key can be caught outside it. Catching inside the same transaction would leave it
+     * marked rollback-only and the re-read would fail.
      */
-    @Transactional
     public TransferResponse transfer(TransferRequest request, String idempotencyKey) {
         validate(request, idempotencyKey);
         String requestHash = hash(request);
 
-        var replay = transfers.findByIdempotencyKey(idempotencyKey);
+        Optional<Transfer> replay = transfers.findByIdempotencyKey(idempotencyKey);
         if (replay.isPresent()) {
             return replay(replay.get(), requestHash, idempotencyKey);
         }
 
+        try {
+            return transaction.execute(status -> post(request, requestHash, idempotencyKey));
+        } catch (DataIntegrityViolationException race) {
+            Transfer winner = transfers.findByIdempotencyKey(idempotencyKey)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Idempotency key " + idempotencyKey + " conflicted but no transfer was stored", race));
+            return replay(winner, requestHash, idempotencyKey);
+        }
+    }
+
+    private TransferResponse post(TransferRequest request, String requestHash, String idempotencyKey) {
         UUID fromId = request.fromAccountId();
         UUID toId = request.toAccountId();
 
@@ -102,15 +121,7 @@ public class TransferService {
 
         Transfer transfer = new Transfer(idempotencyKey, requestHash, fromId, toId, request.amountMinor(),
                 currency, request.reference());
-
-        try {
-            transfers.saveAndFlush(transfer);
-        } catch (DataIntegrityViolationException race) {
-            // A concurrent request with the same key won the insert; treat this one as the replay.
-            Transfer winner = transfers.findByIdempotencyKey(idempotencyKey)
-                    .orElseThrow(() -> race);
-            return replay(winner, requestHash, idempotencyKey);
-        }
+        transfers.saveAndFlush(transfer);
 
         entries.saveAll(List.of(
                 new LedgerEntry(transfer.getId(), fromId, Direction.DEBIT, request.amountMinor()),

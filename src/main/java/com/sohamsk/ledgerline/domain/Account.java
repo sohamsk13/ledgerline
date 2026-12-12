@@ -24,6 +24,9 @@ public class Account {
     @Column(name = "balance_minor", nullable = false)
     private long balanceMinor;
 
+    @Column(name = "opening_balance_minor", nullable = false)
+    private long openingBalanceMinor;
+
     @Version
     @Column(nullable = false)
     private long version;
@@ -39,6 +42,7 @@ public class Account {
         this.ownerName = ownerName;
         this.currency = currency;
         this.balanceMinor = openingBalanceMinor;
+        this.openingBalanceMinor = openingBalanceMinor;
         this.createdAt = Instant.now();
     }
 
@@ -73,6 +77,10 @@ public class Account {
 
     public long getBalanceMinor() {
         return balanceMinor;
+    }
+
+    public long getOpeningBalanceMinor() {
+        return openingBalanceMinor;
     }
 
     public long getVersion() {
