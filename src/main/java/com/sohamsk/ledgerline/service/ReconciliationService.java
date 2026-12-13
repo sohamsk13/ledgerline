@@ -10,8 +10,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,10 +34,33 @@ public class ReconciliationService {
 
     private final AccountRepository accounts;
     private final LedgerEntryRepository entries;
+    private final MeterRegistry registry;
 
-    public ReconciliationService(AccountRepository accounts, LedgerEntryRepository entries) {
+    private final AtomicInteger driftedAccounts = new AtomicInteger();
+
+    public ReconciliationService(AccountRepository accounts, LedgerEntryRepository entries, MeterRegistry registry) {
         this.accounts = accounts;
         this.entries = entries;
+        this.registry = registry;
+    }
+
+    @PostConstruct
+    void registerGauges() {
+        Gauge.builder("ledgerline.reconciliation.drifted_accounts", driftedAccounts, AtomicInteger::get)
+                .description("Accounts whose stored balance disagreed with the ledger at the last run")
+                .register(registry);
+    }
+
+    /**
+     * Runs the same check on a schedule so drift shows up as a metric instead of waiting for someone to
+     * call the endpoint. The gauge is the last run's count; a non-zero value that persists is a bug that
+     * needs looking at, not a transient.
+     */
+    @Scheduled(fixedDelayString = "${ledgerline.reconciliation.interval-ms:300000}")
+    public ReconciliationReport reconcileOnSchedule() {
+        ReconciliationReport report = reconcile();
+        driftedAccounts.set(report.drifts().size());
+        return report;
     }
 
     @Transactional(readOnly = true)

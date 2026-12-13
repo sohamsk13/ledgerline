@@ -18,7 +18,8 @@ Java 21, Spring Boot 3, PostgreSQL, Flyway, JPA.
 - A transactional outbox records `transfer.completed` in the same transaction as the money movement, and a
   scheduled relay publishes it afterwards. A committed transfer can never exist without its event.
 - `GET /api/v1/reconciliation` rebuilds every balance from the ledger entries and reports any account
-  whose stored balance disagrees, with the exact delta.
+  whose stored balance disagrees, with the exact delta. The same check runs on a schedule and publishes the
+  drifted-account count as a gauge, so drift shows up without anyone calling the endpoint.
 
 ## API
 
@@ -78,6 +79,7 @@ Actuator is on, with `health`, `info` and `metrics` exposed.
 | `ledgerline.transfers.insufficient_funds` | transfers refused for funds |
 | `ledgerline.transfers.duration` | posting latency |
 | `ledgerline.outbox.unpublished` | committed events not yet relayed (outbox lag) |
+| `ledgerline.reconciliation.drifted_accounts` | accounts that disagreed with the ledger at the last scheduled run |
 
 The replay counter is the one to watch after a client deploy: a jump means the client is retrying, which is
 fine, but a replay rate near the completion rate means something upstream is timing out and re-sending.
@@ -137,9 +139,9 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 | `ConcurrencyTest` | opposing transfers do not deadlock; duplicate requests move money exactly once |
 | `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta |
 | `MetricsTest` | each outcome increments its own counter; the outbox gauge reports lag |
+| `ReconciliationJobTest` | a scheduled run leaves the drift gauge at zero, and publishes the count when a balance has drifted |
 
 ## Next
 
 - Integration tests against real PostgreSQL with Testcontainers
 - Authentication and per-account authorization
-- A reconciliation job on a schedule, with drift reported as a metric

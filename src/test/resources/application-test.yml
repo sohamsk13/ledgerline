@@ -13,3 +13,5 @@ spring:
 ledgerline:
   outbox:
     publish-interval-ms: 3600000
+  reconciliation:
+    interval-ms: 3600000
