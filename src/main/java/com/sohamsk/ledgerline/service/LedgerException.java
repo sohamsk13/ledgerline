@@ -50,6 +50,12 @@ public class LedgerException extends RuntimeException {
         }
     }
 
+    public static class AlreadyReversed extends LedgerException {
+        public AlreadyReversed(String message) {
+            super("already_reversed", message);
+        }
+    }
+
     public static class InvalidTransfer extends LedgerException {
         public InvalidTransfer(String message) {
             super("invalid_transfer", message);
