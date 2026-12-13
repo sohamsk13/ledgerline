@@ -1,10 +1,33 @@
 # Ledgerline
 
+[![ci](https://github.com/sohamsk13/ledgerline/actions/workflows/ci.yml/badge.svg)](https://github.com/sohamsk13/ledgerline/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot-3-6DB33F)
+![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1)
+
 A double-entry payments ledger service. It moves money between accounts in one atomic posting, and it is
 built around the three things that actually break a payments backend: duplicate requests, concurrent
 spends against the same balance, and events that get lost between the database and the rest of the system.
 
 Java 21, Spring Boot 3, PostgreSQL, Flyway, JPA.
+
+## Quick start
+
+```bash
+docker compose up -d          # PostgreSQL 16 on 5432
+mvn spring-boot:run           # Flyway migrates on startup, service on 8080
+```
+
+```bash
+curl -s -X POST localhost:8080/api/v1/accounts -H 'Content-Type: application/json' \
+  -d '{"ownerName":"Alice","currency":"INR","openingBalanceMinor":100000}'
+
+curl -i -X POST localhost:8080/api/v1/transfers -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: 7f3c1e9a-transfer-1' -H 'X-Caller-Id: Alice' \
+  -d '{"fromAccountId":"<alice-id>","toAccountId":"<bob-id>","amountMinor":25000,"currency":"INR","reference":"invoice-42"}'
+# 201 with both ledger legs and the outbox event. Send the same call again:
+# 200 with "replayed": true. Change the amount and keep the key: 409 idempotency_conflict.
+```
 
 ## What it does
 
