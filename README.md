@@ -16,7 +16,9 @@ Java 21, Spring Boot 3, PostgreSQL, Flyway, JPA.
 - Accounts are locked in a deterministic order and re-read under `SELECT ... FOR UPDATE`, so two transfers
   in opposite directions cannot deadlock and two spends cannot both pass the funds check.
 - A transactional outbox records `transfer.completed` in the same transaction as the money movement, and a
-  scheduled relay publishes it afterwards. A committed transfer can never exist without its event.
+  scheduled relay publishes it afterwards. A committed transfer can never exist without its event. A
+  failing relay is retried with exponential backoff and, once the retry budget is spent, the event is
+  marked DEAD and kept rather than dropped.
 - `GET /api/v1/reconciliation` rebuilds every balance from the ledger entries and reports any account
   whose stored balance disagrees, with the exact delta. The same check runs on a schedule and publishes the
   drifted-account count as a gauge, so drift shows up without anyone calling the endpoint.
@@ -79,6 +81,9 @@ Actuator is on, with `health`, `info` and `metrics` exposed.
 | `ledgerline.transfers.insufficient_funds` | transfers refused for funds |
 | `ledgerline.transfers.duration` | posting latency |
 | `ledgerline.outbox.unpublished` | committed events not yet relayed (outbox lag) |
+| `ledgerline.outbox.relayed` | events handed off downstream |
+| `ledgerline.outbox.retried` | relay attempts that failed and will be retried |
+| `ledgerline.outbox.dead_lettered` | events that spent the retry budget and need a human |
 | `ledgerline.reconciliation.drifted_accounts` | accounts that disagreed with the ledger at the last scheduled run |
 
 The replay counter is the one to watch after a client deploy: a jump means the client is retrying, which is
@@ -112,9 +117,13 @@ locks in opposite order and deadlock under load. `ConcurrencyTest` runs twenty r
 started from the same latch and asserts that both sides complete, that the total across the pair is
 unchanged, and that reconciliation still balances afterwards.
 
-**Transactional outbox.** Writing the event and the money in one transaction removes the dual-write
-problem. The relay is at-least-once: an event is marked published only after the hand-off, so a crash
-between the two re-sends rather than drops.
+**Transactional outbox with a bounded retry budget.** Writing the event and the money in one transaction
+removes the dual-write problem. The relay is at-least-once: an event is marked published only after the
+hand-off, so a crash between the two re-sends rather than drops. A failed hand-off is retried with
+exponential backoff, tracked in `attempts` and `next_attempt_at`, so a downstream outage is not hammered;
+after the budget the row becomes DEAD with the last error kept. Dead is a state, not a delete: the event
+and the transfer it describes stay recoverable, and `ledgerline.outbox.dead_lettered` is the metric that
+tells you a human has to look.
 
 **Money as minor units.** `long` amounts with a currency code, formatted at the edge. No `double`, no
 `BigDecimal` rounding surprises in the hot path.
@@ -140,6 +149,7 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 | `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta |
 | `MetricsTest` | each outcome increments its own counter; the outbox gauge reports lag |
 | `ReconciliationJobTest` | a scheduled run leaves the drift gauge at zero, and publishes the count when a balance has drifted |
+| `OutboxRetryTest` | a failed relay waits out a backoff, recovers on the next attempt, and dead-letters after the budget |
 
 ## Next
 
