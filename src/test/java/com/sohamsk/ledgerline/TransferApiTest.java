@@ -60,6 +60,7 @@ class TransferApiTest {
     void transferIsCreatedThenReplayed() throws Exception {
         mvc.perform(post("/api/v1/transfers")
                         .header("Idempotency-Key", "api-key-1")
+                        .header("X-Caller-Id", "Alice")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(1_500)))
                 .andExpect(status().isCreated())
@@ -68,6 +69,7 @@ class TransferApiTest {
 
         mvc.perform(post("/api/v1/transfers")
                         .header("Idempotency-Key", "api-key-1")
+                        .header("X-Caller-Id", "Alice")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(1_500)))
                 .andExpect(status().isOk())
@@ -78,6 +80,7 @@ class TransferApiTest {
     void insufficientFundsIsAConflict() throws Exception {
         mvc.perform(post("/api/v1/transfers")
                         .header("Idempotency-Key", "api-key-2")
+                        .header("X-Caller-Id", "Alice")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(999_999)))
                 .andExpect(status().isConflict())
@@ -87,6 +90,7 @@ class TransferApiTest {
     @Test
     void missingIdempotencyKeyIsRejected() throws Exception {
         mvc.perform(post("/api/v1/transfers")
+                        .header("X-Caller-Id", "Alice")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(transferBody(100)))
                 .andExpect(status().isBadRequest());

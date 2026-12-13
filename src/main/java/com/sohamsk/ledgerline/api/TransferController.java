@@ -1,5 +1,6 @@
 package com.sohamsk.ledgerline.api;
 
+import com.sohamsk.ledgerline.service.AccountAccess;
 import com.sohamsk.ledgerline.service.ReconciliationService;
 import com.sohamsk.ledgerline.service.TransferService;
 import jakarta.validation.Valid;
@@ -20,10 +21,13 @@ public class TransferController {
 
     private final TransferService transfers;
     private final ReconciliationService reconciliation;
+    private final AccountAccess access;
 
-    public TransferController(TransferService transfers, ReconciliationService reconciliation) {
+    public TransferController(TransferService transfers, ReconciliationService reconciliation,
+                              AccountAccess access) {
         this.transfers = transfers;
         this.reconciliation = reconciliation;
+        this.access = access;
     }
 
     @PostMapping("/accounts")
@@ -34,21 +38,26 @@ public class TransferController {
     }
 
     @GetMapping("/accounts/{id}")
-    public AccountResponse account(@PathVariable UUID id) {
+    public AccountResponse account(@PathVariable UUID id, @RequestHeader("X-Caller-Id") String caller) {
+        access.requireOwner(id, caller);
         return transfers.accountBalance(id);
     }
 
     @PostMapping("/transfers")
     public ResponseEntity<TransferResponse> transfer(@Valid @RequestBody TransferRequest request,
-                                                     @RequestHeader("Idempotency-Key") String idempotencyKey) {
+                                                     @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                                     @RequestHeader("X-Caller-Id") String caller) {
+        access.requireOwner(request.fromAccountId(), caller);
         TransferResponse response = transfers.transfer(request, idempotencyKey);
         HttpStatus status = response.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status).body(response);
     }
 
     @GetMapping("/transfers/{id}")
-    public TransferResponse transfer(@PathVariable UUID id) {
-        return transfers.transfer(id);
+    public TransferResponse transfer(@PathVariable UUID id, @RequestHeader("X-Caller-Id") String caller) {
+        TransferResponse transfer = transfers.transfer(id);
+        access.requireOwner(transfer.fromAccountId(), caller);
+        return transfer;
     }
 
     @GetMapping("/reconciliation")

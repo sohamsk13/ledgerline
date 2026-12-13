@@ -12,6 +12,10 @@ Java 21, Spring Boot 3, PostgreSQL, Flyway, JPA.
   (a DEBIT and a CREDIT) plus an outbox event in the same transaction.
 - Every transfer requires an `Idempotency-Key` header. Repeating a request with the same key returns the
   original transfer instead of moving money twice. Reusing a key with a different body is rejected.
+- Every transfer also requires an `X-Caller-Id` header. A caller may only move money out of an account
+  they own, and may only read an account they own or a transfer they sent; anything else is
+  `403 not_account_owner`. Ownership is checked before the posting runs, so a refusal cannot be used to
+  probe another account's balance.
 - Balances are held in minor units (paise, cents) as `long`. No floating point anywhere near money.
 - Accounts are locked in a deterministic order and re-read under `SELECT ... FOR UPDATE`, so two transfers
   in opposite directions cannot deadlock and two spends cannot both pass the funds check.
@@ -39,6 +43,7 @@ Move money:
 curl -i -X POST localhost:8080/api/v1/transfers \
   -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: 7f3c1e9a-transfer-1' \
+  -H 'X-Caller-Id: Alice' \
   -d '{"fromAccountId":"<alice-id>","toAccountId":"<bob-id>","amountMinor":25000,"currency":"INR","reference":"invoice-42"}'
 ```
 
@@ -48,13 +53,14 @@ id. Change the amount and keep the key and you get `409 idempotency_conflict`.
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/v1/accounts` | Create an account with an opening balance |
-| `GET /api/v1/accounts/{id}` | Current balance |
+| `GET /api/v1/accounts/{id}` | Current balance, owner only |
 | `POST /api/v1/transfers` | Move money, idempotent on the `Idempotency-Key` header |
-| `GET /api/v1/transfers/{id}` | Transfer status |
+| `GET /api/v1/transfers/{id}` | Transfer status, source-account owner only |
 | `GET /api/v1/reconciliation` | Rebuild balances from the ledger and report drift |
 
 Errors come back with a stable `code` (`insufficient_funds`, `currency_mismatch`, `idempotency_conflict`,
-`account_not_found`, `invalid_transfer`) so clients can branch on the code instead of the message.
+`account_not_found`, `invalid_transfer`, `not_account_owner`, `missing_header`) so clients can branch on the
+code instead of the message.
 
 ## Run it
 
@@ -125,6 +131,15 @@ after the budget the row becomes DEAD with the last error kept. Dead is a state,
 and the transfer it describes stay recoverable, and `ledgerline.outbox.dead_lettered` is the metric that
 tells you a human has to look.
 
+**Authorization before the posting, not inside it.** The caller arrives as an `X-Caller-Id` header and
+`AccountAccess` asks one question: does this caller own the source account? That check runs before the
+transfer is looked up or the balance is read, for two reasons. A caller who does not own the account gets
+the same `403` whether the account is empty or full, so the endpoint cannot be used to probe someone
+else's funds. And it is checked before the idempotency key is resolved, because a replay returns the
+original transfer's id, amounts and parties: letting any caller replay someone else's key would leak a
+transfer that is none of their business. Keeping the check in the HTTP layer also keeps the posting
+transaction about money alone.
+
 **Money as minor units.** `long` amounts with a currency code, formatted at the edge. No `double`, no
 `BigDecimal` rounding surprises in the hot path.
 
@@ -135,7 +150,7 @@ src/main/java/com/sohamsk/ledgerline
   api/       HTTP layer: controller, request/response records, error mapping, reconciliation report
   domain/    Account, Transfer, LedgerEntry, OutboxEvent
   repo/      Spring Data repositories, including the locking lookup and the net-movement aggregate
-  service/   TransferService (posting), ReconciliationService (ledger vs balance), OutboxPublisher (relay)
+  service/   TransferService (posting), AccountAccess (ownership), ReconciliationService, OutboxPublisher
 src/main/resources/db/migration/   V1 schema, V2 opening balance
 ```
 
@@ -145,6 +160,7 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 | --- | --- |
 | `TransferServiceTest` | posting, replay, conflicting reuse, insufficient funds, currency mismatch, self-transfer |
 | `TransferApiTest` | HTTP status codes: 201 then 200 on replay, 409 on insufficient funds, 400 without a key |
+| `AuthorizationTest` | 403 moving money out of another owner's account and reading their balance, 403 replaying their key, 400 without a caller header, and unchanged balances after a refusal |
 | `ConcurrencyTest` | opposing transfers do not deadlock; duplicate requests move money exactly once |
 | `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta |
 | `MetricsTest` | each outcome increments its own counter; the outbox gauge reports lag |
@@ -154,4 +170,3 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 ## Next
 
 - Integration tests against real PostgreSQL with Testcontainers
-- Authentication and per-account authorization

@@ -44,6 +44,12 @@ public class LedgerException extends RuntimeException {
         }
     }
 
+    public static class NotAccountOwner extends LedgerException {
+        public NotAccountOwner(String message) {
+            super("not_account_owner", message);
+        }
+    }
+
     public static class InvalidTransfer extends LedgerException {
         public InvalidTransfer(String message) {
             super("invalid_transfer", message);
