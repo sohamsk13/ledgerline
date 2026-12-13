@@ -75,6 +75,12 @@ Tests run against in-memory H2 in PostgreSQL mode with the same Flyway migration
 mvn test
 ```
 
+`PostgresIntegrationTest` is the exception: it starts a real `postgres:16-alpine` container with
+Testcontainers and runs the same posting path and migrations there, because H2 cannot prove row locking,
+the idempotency-key unique constraint or the `timestamptz` columns. It is marked
+`disabledWithoutDocker = true`, so a machine without a Docker daemon skips it instead of failing, and CI
+is where it actually runs.
+
 ## Observability
 
 Actuator is on, with `health`, `info` and `metrics` exposed.
@@ -166,7 +172,9 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 | `MetricsTest` | each outcome increments its own counter; the outbox gauge reports lag |
 | `ReconciliationJobTest` | a scheduled run leaves the drift gauge at zero, and publishes the count when a balance has drifted |
 | `OutboxRetryTest` | a failed relay waits out a backoff, recovers on the next attempt, and dead-letters after the budget |
+| `PostgresIntegrationTest` | the posting path, migrations and idempotency constraint against real PostgreSQL in a Testcontainers container (skipped where there is no Docker daemon) |
 
 ## Next
 
-- Integration tests against real PostgreSQL with Testcontainers
+- A relay that hands off to a real broker instead of the logging one, with a consumer that proves the
+  outbox survives an outage end to end
