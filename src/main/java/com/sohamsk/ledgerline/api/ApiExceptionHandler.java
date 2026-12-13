@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
-    @ExceptionHandler({LedgerException.InsufficientFunds.class, LedgerException.IdempotencyConflict.class})
+    @ExceptionHandler({LedgerException.InsufficientFunds.class, LedgerException.IdempotencyConflict.class,
+            LedgerException.AlreadyReversed.class})
     public ResponseEntity<Map<String, Object>> conflict(LedgerException exception) {
         return body(HttpStatus.CONFLICT, exception);
     }
