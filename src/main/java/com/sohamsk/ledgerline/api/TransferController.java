@@ -60,6 +60,14 @@ public class TransferController {
         return transfer;
     }
 
+    @PostMapping("/transfers/{id}/reverse")
+    public ResponseEntity<TransferResponse> reverse(@PathVariable UUID id,
+                                                    @RequestHeader("X-Caller-Id") String caller) {
+        TransferResponse original = transfers.transfer(id);
+        access.requireOwner(original.fromAccountId(), caller);
+        return ResponseEntity.status(HttpStatus.CREATED).body(transfers.reverse(id));
+    }
+
     @GetMapping("/reconciliation")
     public ReconciliationReport reconciliation() {
         return reconciliation.reconcile();
