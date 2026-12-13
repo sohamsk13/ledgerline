@@ -44,6 +44,9 @@ public class Transfer {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "reversed_by")
+    private UUID reversedBy;
+
     protected Transfer() {
     }
 
@@ -63,6 +66,16 @@ public class Transfer {
 
     public UUID getId() {
         return id;
+    }
+
+    /** Marks this transfer as reversed by a compensating transfer, which keeps the original row intact. */
+    public void markReversed(UUID reversalId) {
+        this.status = TransferStatus.REVERSED;
+        this.reversedBy = reversalId;
+    }
+
+    public UUID getReversedBy() {
+        return reversedBy;
     }
 
     public String getIdempotencyKey() {
