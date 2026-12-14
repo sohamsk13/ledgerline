@@ -1,14 +1,15 @@
 package com.sohamsk.ledgerline.service;
 
 import com.sohamsk.ledgerline.api.AccountResponse;
+import com.sohamsk.ledgerline.api.AccountSummary;
 import com.sohamsk.ledgerline.api.TransferRequest;
+import com.sohamsk.ledgerline.api.TransferListEntry;
 import com.sohamsk.ledgerline.api.TransferResponse;
 import com.sohamsk.ledgerline.domain.Account;
 import com.sohamsk.ledgerline.domain.Direction;
 import com.sohamsk.ledgerline.domain.LedgerEntry;
 import com.sohamsk.ledgerline.domain.OutboxEvent;
 import com.sohamsk.ledgerline.domain.Transfer;
-import com.sohamsk.ledgerline.domain.TransferStatus;
 import com.sohamsk.ledgerline.repo.AccountRepository;
 import com.sohamsk.ledgerline.repo.LedgerEntryRepository;
 import com.sohamsk.ledgerline.repo.OutboxEventRepository;
@@ -24,6 +25,8 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -53,6 +56,27 @@ public class TransferService {
     public AccountResponse createAccount(String ownerName, String currency, long openingBalanceMinor) {
         Account account = accounts.save(new Account(ownerName, currency.toUpperCase(), openingBalanceMinor));
         return AccountResponse.from(account);
+    }
+
+    /**
+     * The account directory: who holds an account and in which currency, without balances. Balances
+     * stay behind the per-account endpoint, which checks ownership.
+     */
+    @Transactional(readOnly = true)
+    public List<AccountSummary> accountDirectory() {
+        return accounts.findAll(Sort.by("ownerName").and(Sort.by("createdAt")))
+                .stream()
+                .map(AccountSummary::from)
+                .toList();
+    }
+
+    /** The transfers this caller sent, newest first, with the key needed to replay each one. */
+    @Transactional(readOnly = true)
+    public List<TransferListEntry> transfersSentBy(String caller) {
+        return transfers.findSentBy(caller, PageRequest.of(0, 100))
+                .stream()
+                .map(TransferListEntry::from)
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -142,63 +166,6 @@ public class TransferService {
         count("ledgerline.transfers.completed");
 
         return TransferResponse.forTransfer(transfer, false);
-    }
-
-    /**
-     * Reverses a completed transfer with a compensating transfer in the opposite direction.
-     *
-     * <p>Nothing is deleted or edited: the original keeps its entries and its amounts, is marked
-     * {@code REVERSED} and points at the transfer that reversed it, and the compensating transfer
-     * carries its own entries. Both balances and the ledger invariant therefore stay consistent,
-     * and the history still shows what happened.
-     *
-     * <p>The payee has to hold the money: a reversal is a real posting, not a rollback of one, so it
-     * can fail with insufficient funds exactly like any other transfer.
-     */
-    @Transactional
-    public TransferResponse reverse(UUID transferId) {
-        Transfer original = transfers.findById(transferId)
-                .orElseThrow(() -> new LedgerException.TransferNotFound("No transfer " + transferId));
-        if (original.getStatus() == TransferStatus.REVERSED) {
-            throw new LedgerException.AlreadyReversed("Transfer " + transferId + " is already reversed by "
-                    + original.getReversedBy());
-        }
-        UUID fromId = original.getFromAccountId();
-        UUID toId = original.getToAccountId();
-        long amount = original.getAmountMinor();
-        String currency = original.getCurrency();
-
-        // Same stable lock order as a normal transfer, so a reversal cannot deadlock against one.
-        boolean fromFirst = fromId.compareTo(toId) < 0;
-        Account first = lock(fromFirst ? fromId : toId);
-        Account second = lock(fromFirst ? toId : fromId);
-        Account payer = fromFirst ? first : second;
-        Account payee = fromFirst ? second : first;
-
-        if (payee.getBalanceMinor() < amount) {
-            count("ledgerline.transfers.insufficient_funds");
-            throw new LedgerException.InsufficientFunds(
-                    "Account " + toId + " holds " + payee.getBalanceMinor() + " minor units, reversal needs " + amount);
-        }
-
-        payee.debit(amount);
-        payer.credit(amount);
-
-        String reference = "reversal of " + transferId;
-        String requestHash = hash(new TransferRequest(toId, fromId, amount, currency, reference));
-        Transfer reversal = new Transfer("reversal:" + transferId, requestHash, toId, fromId, amount, currency,
-                reference);
-        transfers.saveAndFlush(reversal);
-
-        entries.saveAll(List.of(
-                new LedgerEntry(reversal.getId(), toId, Direction.DEBIT, amount),
-                new LedgerEntry(reversal.getId(), fromId, Direction.CREDIT, amount)));
-
-        original.markReversed(reversal.getId());
-        outbox.save(new OutboxEvent(reversal.getId(), "transfer.reversed", payload(reversal)));
-        count("ledgerline.transfers.reversed");
-
-        return TransferResponse.forTransfer(reversal, false);
     }
 
     private TransferResponse replay(Transfer existing, String requestHash, String idempotencyKey) {

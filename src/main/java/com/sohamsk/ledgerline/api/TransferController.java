@@ -4,6 +4,7 @@ import com.sohamsk.ledgerline.service.AccountAccess;
 import com.sohamsk.ledgerline.service.ReconciliationService;
 import com.sohamsk.ledgerline.service.TransferService;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -37,6 +38,15 @@ public class TransferController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    /**
+     * The account directory the console lists. No balances here: reading one is a per-account call
+     * that checks the caller owns it.
+     */
+    @GetMapping("/accounts")
+    public List<AccountSummary> accounts() {
+        return transfers.accountDirectory();
+    }
+
     @GetMapping("/accounts/{id}")
     public AccountResponse account(@PathVariable UUID id, @RequestHeader("X-Caller-Id") String caller) {
         access.requireOwner(id, caller);
@@ -53,19 +63,16 @@ public class TransferController {
         return ResponseEntity.status(status).body(response);
     }
 
+    @GetMapping("/transfers")
+    public List<TransferListEntry> transfers(@RequestHeader("X-Caller-Id") String caller) {
+        return transfers.transfersSentBy(caller);
+    }
+
     @GetMapping("/transfers/{id}")
     public TransferResponse transfer(@PathVariable UUID id, @RequestHeader("X-Caller-Id") String caller) {
         TransferResponse transfer = transfers.transfer(id);
         access.requireOwner(transfer.fromAccountId(), caller);
         return transfer;
-    }
-
-    @PostMapping("/transfers/{id}/reverse")
-    public ResponseEntity<TransferResponse> reverse(@PathVariable UUID id,
-                                                    @RequestHeader("X-Caller-Id") String caller) {
-        TransferResponse original = transfers.transfer(id);
-        access.requireOwner(original.fromAccountId(), caller);
-        return ResponseEntity.status(HttpStatus.CREATED).body(transfers.reverse(id));
     }
 
     @GetMapping("/reconciliation")
