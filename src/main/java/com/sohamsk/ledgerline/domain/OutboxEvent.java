@@ -90,6 +90,22 @@ public class OutboxEvent {
         return false;
     }
 
+    /**
+     * Puts a DEAD row back in the queue with a fresh retry budget. Only a DEAD row can be replayed:
+     * a pending or relayed row needs nothing, and pretending otherwise would reset the attempt count
+     * of an event that is still being retried.
+     */
+    public boolean reopen() {
+        if (this.status != OutboxStatus.DEAD) {
+            return false;
+        }
+        this.status = OutboxStatus.PENDING;
+        this.attempts = 0;
+        this.nextAttemptAt = null;
+        this.lastError = null;
+        return true;
+    }
+
     public UUID getId() {
         return id;
     }
