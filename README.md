@@ -185,8 +185,11 @@ after the budget the row becomes DEAD with the last error kept. Dead is a state,
 and the transfer it describes stay recoverable, and `ledgerline.outbox.dead_lettered` is the metric that
 tells you a human has to look.
 
-**Authorization before the posting, not inside it.** The caller arrives as an `X-Caller-Id` header and
-`AccountAccess` asks one question: does this caller own the source account? That check runs before the
+**Authorization before the posting, not inside it.** The caller arrives as an `X-Caller-Id` header.
+That header is a stand-in for authentication, not authentication: it is supplied by the client, so anything
+that trusts it can act as anyone. That is why this repo is not deployed as a writable public instance, and
+why the console, if you run it, is for local use only. With that stated plainly, `AccountAccess` asks one
+question: does this caller own the source account? That check runs before the
 transfer is looked up or the balance is read, for two reasons. A caller who does not own the account gets
 the same `403` whether the account is empty or full, so the endpoint cannot be used to probe someone
 else's funds. And it is checked before the idempotency key is resolved, because a replay returns the
