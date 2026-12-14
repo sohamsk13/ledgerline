@@ -56,6 +56,18 @@ public class LedgerException extends RuntimeException {
         }
     }
 
+    public static class OutboxEventNotFound extends LedgerException {
+        public OutboxEventNotFound(String message) {
+            super("outbox_event_not_found", message);
+        }
+    }
+
+    public static class OutboxNotReplayable extends LedgerException {
+        public OutboxNotReplayable(String message) {
+            super("outbox_not_replayable", message);
+        }
+    }
+
     public static class InvalidTransfer extends LedgerException {
         public InvalidTransfer(String message) {
             super("invalid_transfer", message);

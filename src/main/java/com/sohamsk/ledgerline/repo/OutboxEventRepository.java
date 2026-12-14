@@ -17,6 +17,9 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
 
     long countByStatus(OutboxStatus status);
 
+    /** Rows in one state, oldest first. DEAD is the state a human has to act on. */
+    List<OutboxEvent> findByStatusOrderByCreatedAtAsc(OutboxStatus status, Pageable pageable);
+
     /**
      * Rows that are pending and whose retry delay has passed. A row waiting out a backoff is not due,
      * which is what stops a failing downstream from being hammered.

@@ -15,12 +15,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class ApiExceptionHandler {
 
     @ExceptionHandler({LedgerException.InsufficientFunds.class, LedgerException.IdempotencyConflict.class,
-            LedgerException.AlreadyReversed.class})
+            LedgerException.AlreadyReversed.class, LedgerException.OutboxNotReplayable.class})
     public ResponseEntity<Map<String, Object>> conflict(LedgerException exception) {
         return body(HttpStatus.CONFLICT, exception);
     }
 
-    @ExceptionHandler({LedgerException.AccountNotFound.class, LedgerException.TransferNotFound.class})
+    @ExceptionHandler({LedgerException.AccountNotFound.class, LedgerException.TransferNotFound.class,
+            LedgerException.OutboxEventNotFound.class})
     public ResponseEntity<Map<String, Object>> notFound(LedgerException exception) {
         return body(HttpStatus.NOT_FOUND, exception);
     }
