@@ -76,14 +76,39 @@ id. Change the amount and keep the key and you get `409 idempotency_conflict`.
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /api/v1/accounts` | Create an account with an opening balance |
+| `GET /api/v1/accounts` | Account directory (id, owner, currency). No balances: those stay behind the per-account call |
 | `GET /api/v1/accounts/{id}` | Current balance, owner only |
 | `POST /api/v1/transfers` | Move money, idempotent on the `Idempotency-Key` header |
+| `GET /api/v1/transfers` | Transfers the caller sent, newest first, each with the key needed to replay it |
 | `GET /api/v1/transfers/{id}` | Transfer status, source-account owner only |
 | `GET /api/v1/reconciliation` | Rebuild balances from the ledger and report drift |
 
 Errors come back with a stable `code` (`insufficient_funds`, `currency_mismatch`, `idempotency_conflict`,
 `account_not_found`, `invalid_transfer`, `not_account_owner`, `missing_header`) so clients can branch on the
 code instead of the message.
+
+## Console
+
+`frontend/` is a React + TypeScript console (Vite) over this API: balances, a transfer form that shows
+the exact request it sends, and a transfer list where any stored transfer can be replayed to show the
+idempotent answer.
+
+```bash
+docker compose up -d                        # PostgreSQL on 5432
+mvn spring-boot:run                         # API on 8080
+cd frontend && npm install && npm run dev   # console on 5173
+```
+
+The console calls the API from the browser, so `WebCorsConfig` allows the Vite origin
+(`http://localhost:5173`). To point the console at a different API host:
+
+```bash
+VITE_API_BASE=http://localhost:8081 npm run dev
+```
+
+The console acts as one caller at a time (`X-Caller-Id`, chosen in the header). Balances are only
+readable for accounts that caller owns, so the directory lists every account but shows a balance only
+on your own: that refusal is the ownership rule, not a UI gap.
 
 ## Run it
 
