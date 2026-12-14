@@ -29,6 +29,10 @@ curl -i -X POST localhost:8080/api/v1/transfers -H 'Content-Type: application/js
 # 200 with "replayed": true. Change the amount and keep the key: 409 idempotency_conflict.
 ```
 
+https://github.com/user-attachments/assets/2f866e2d-b7d0-442b-a121-02163df7d038
+
+The bundled console, recorded from `main`: open an account with an opening balance, post a transfer, and watch a reversal land as its own posting.
+
 ## What it does
 
 - `POST /api/v1/transfers` moves money from one account to another and writes both ledger legs
