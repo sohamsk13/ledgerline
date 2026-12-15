@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sohamsk.ledgerline.api.AccountResponse;
 import com.sohamsk.ledgerline.api.TransferRequest;
+import com.sohamsk.ledgerline.domain.OutboxEvent;
 import com.sohamsk.ledgerline.repo.AccountRepository;
 import com.sohamsk.ledgerline.repo.LedgerEntryRepository;
 import com.sohamsk.ledgerline.repo.OutboxEventRepository;
@@ -12,6 +13,8 @@ import com.sohamsk.ledgerline.repo.TransferRepository;
 import com.sohamsk.ledgerline.service.LedgerException;
 import com.sohamsk.ledgerline.service.TransferService;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,6 +79,23 @@ class MetricsTest {
                 new TransferRequest(alice.id(), bob.id(), 999_999, "INR", "too much"), "metric-2"))
                 .isInstanceOf(LedgerException.InsufficientFunds.class);
         assertThat(counter("ledgerline.transfers.insufficient_funds") - insufficient).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("the dead gauge counts events that need a human, and a replay brings it back down")
+    void deadGaugeCountsEventsNeedingAHuman() {
+        OutboxEvent event = new OutboxEvent(UUID.randomUUID(), "transfer.completed", "{\"id\":\"t-dead\"}");
+        for (int attempt = 0; attempt < 5; attempt++) {
+            event.markFailed("broker down", Instant.now(), 5);
+        }
+        outbox.saveAndFlush(event);
+
+        assertThat(registry.get("ledgerline.outbox.dead").gauge().value()).isEqualTo(1.0);
+
+        event.reopen();
+        outbox.saveAndFlush(event);
+
+        assertThat(registry.get("ledgerline.outbox.dead").gauge().value()).isZero();
     }
 
     @Test
