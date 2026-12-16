@@ -9,8 +9,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
@@ -37,6 +39,7 @@ public class ReconciliationService {
     private final MeterRegistry registry;
 
     private final AtomicInteger driftedAccounts = new AtomicInteger();
+    private final AtomicReference<ReconciliationReport> lastScheduled = new AtomicReference<>();
 
     public ReconciliationService(AccountRepository accounts, LedgerEntryRepository entries, MeterRegistry registry) {
         this.accounts = accounts;
@@ -60,7 +63,17 @@ public class ReconciliationService {
     public ReconciliationReport reconcileOnSchedule() {
         ReconciliationReport report = reconcile();
         driftedAccounts.set(report.drifts().size());
+        lastScheduled.set(report);
         return report;
+    }
+
+    /**
+     * The last scheduled run, or empty if the schedule has not fired since startup. A gauge shows the
+     * drift count but not whether the job is still running at all, and a scheduler that silently stops
+     * looks exactly like a healthy ledger.
+     */
+    public Optional<ReconciliationReport> lastScheduledRun() {
+        return Optional.ofNullable(lastScheduled.get());
     }
 
     @Transactional(readOnly = true)

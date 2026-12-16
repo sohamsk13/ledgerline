@@ -1,6 +1,9 @@
 package com.sohamsk.ledgerline;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sohamsk.ledgerline.api.AccountResponse;
 import com.sohamsk.ledgerline.api.ReconciliationReport;
@@ -16,11 +19,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class ReconciliationJobTest {
 
@@ -40,6 +46,8 @@ class ReconciliationJobTest {
     private OutboxEventRepository outbox;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private MockMvc mvc;
 
     private AccountResponse alice;
     private AccountResponse bob;
@@ -80,5 +88,17 @@ class ReconciliationJobTest {
 
         assertThat(report.balanced()).isFalse();
         assertThat(driftedGauge()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("the status endpoint reports the last scheduled run instead of recomputing")
+    void statusReportsLastScheduledRun() throws Exception {
+        ReconciliationReport report = reconciliation.reconcileOnSchedule();
+
+        mvc.perform(get("/api/v1/reconciliation/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.runAt").value(report.runAt().toString()))
+                .andExpect(jsonPath("$.accountsChecked").value(report.accountsChecked()))
+                .andExpect(jsonPath("$.drifts.length()").value(0));
     }
 }
