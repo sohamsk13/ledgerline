@@ -87,4 +87,15 @@ public class TransferController {
     public ReconciliationReport reconciliation() {
         return reconciliation.reconcile();
     }
+
+    /**
+     * The last scheduled reconciliation rather than a fresh one, so a caller can tell whether the job
+     * is still running. 204 until the schedule has fired once since startup.
+     */
+    @GetMapping("/reconciliation/status")
+    public ResponseEntity<ReconciliationReport> reconciliationStatus() {
+        return reconciliation.lastScheduledRun()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
 }
