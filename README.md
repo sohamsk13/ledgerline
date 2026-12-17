@@ -181,6 +181,14 @@ locks in opposite order and deadlock under load. `ConcurrencyTest` runs twenty r
 started from the same latch and asserts that both sides complete, that the total across the pair is
 unchanged, and that reconciliation still balances afterwards.
 
+**A reversal locks the transfer it reverses.** The reversal path reads the original transfer under a row
+lock, so two reversals of the same transfer arriving together cannot both read it as COMPLETED. Without
+that lock the loser collides with the unique key on the compensating transfer and answers `500` (or,
+when the payee's balance is already back where it started, a misleading `insufficient_funds`). With it the
+second caller waits for the first to commit, sees `REVERSED` and gets `409 already_reversed`.
+`ReversalConcurrencyTest` starts both from one latch and asserts one posting, one refusal, four ledger
+entries and a clean reconciliation.
+
 **Transactional outbox with a bounded retry budget.** Writing the event and the money in one transaction
 removes the dual-write problem. The relay is at-least-once: an event is marked published only after the
 hand-off, so a crash between the two re-sends rather than drops. A failed hand-off is retried with

@@ -12,6 +12,7 @@ import com.sohamsk.ledgerline.repo.OutboxEventRepository;
 import com.sohamsk.ledgerline.repo.TransferRepository;
 import com.sohamsk.ledgerline.service.LedgerException;
 import com.sohamsk.ledgerline.service.TransferService;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.UUID;
@@ -52,8 +53,15 @@ class MetricsTest {
         bob = service.createAccount("Bob", "INR", 0);
     }
 
+    /**
+     * A counter exists only once something has incremented it, and every {@code @SpringBootTest} in
+     * this suite shares one cached context, so which meters exist when this class starts depends on
+     * which tests ran before it. Read the baseline as zero when the meter is not there yet: the
+     * assertions below are all deltas.
+     */
     private double counter(String name) {
-        return registry.get(name).counter().count();
+        Counter counter = registry.find(name).counter();
+        return counter == null ? 0.0 : counter.count();
     }
 
     @Test

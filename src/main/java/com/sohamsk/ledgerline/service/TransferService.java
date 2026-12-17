@@ -182,7 +182,9 @@ public class TransferService {
      */
     @Transactional
     public TransferResponse reverse(UUID transferId) {
-        Transfer original = transfers.findById(transferId)
+        // Locked, not just read: a second reversal arriving at the same moment must see REVERSED
+        // rather than race the first one into the unique key on the compensating transfer.
+        Transfer original = transfers.findWithLockById(transferId)
                 .orElseThrow(() -> new LedgerException.TransferNotFound("No transfer " + transferId));
         if (original.getStatus() == TransferStatus.REVERSED) {
             throw new LedgerException.AlreadyReversed("Transfer " + transferId + " is already reversed by "
