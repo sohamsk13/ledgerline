@@ -5,13 +5,24 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface TransferRepository extends JpaRepository<Transfer, UUID> {
 
     Optional<Transfer> findByIdempotencyKey(String idempotencyKey);
+
+    /**
+     * Reads a transfer under a row lock, for a reversal. Two reversals of the same transfer would
+     * otherwise both read it as COMPLETED: one posts, the other collides on the reversal's
+     * idempotency key and answers 500 instead of saying it is already reversed.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Transfer t where t.id = :id")
+    Optional<Transfer> findWithLockById(@Param("id") UUID id);
 
     /**
      * Transfers the caller sent, newest first. Scoped by the source account's owner for the same
