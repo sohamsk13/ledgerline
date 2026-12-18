@@ -151,6 +151,12 @@ public class TransferService {
                     "Account " + fromId + " holds " + from.getBalanceMinor() + " minor units, transfer needs "
                             + request.amountMinor());
         }
+        // A balance is a long. Crediting past Long.MAX_VALUE would wrap it negative, so the posting
+        // is refused here with the caller's answer rather than surfacing as a corrupted balance.
+        if (to.getBalanceMinor() > Long.MAX_VALUE - request.amountMinor()) {
+            throw new LedgerException.InvalidTransfer("Transfer of " + request.amountMinor()
+                    + " minor units would push account " + toId + " past the largest balance this ledger can hold");
+        }
 
         from.debit(request.amountMinor());
         to.credit(request.amountMinor());
@@ -206,6 +212,10 @@ public class TransferService {
             count("ledgerline.transfers.insufficient_funds");
             throw new LedgerException.InsufficientFunds(
                     "Account " + toId + " holds " + payee.getBalanceMinor() + " minor units, reversal needs " + amount);
+        }
+        if (payer.getBalanceMinor() > Long.MAX_VALUE - amount) {
+            throw new LedgerException.InvalidTransfer("Reversal of " + amount + " minor units would push account "
+                    + fromId + " past the largest balance this ledger can hold");
         }
 
         payee.debit(amount);

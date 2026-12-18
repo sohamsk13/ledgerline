@@ -56,11 +56,23 @@ public class Account {
         balanceMinor -= amountMinor;
     }
 
+    /**
+     * Adds to the balance, refusing the addition that would wrap past {@link Long#MAX_VALUE}.
+     *
+     * <p>Plain addition would turn a very large balance negative and break the invariant that a
+     * balance is the sum of its postings. The check lives here as well as at the service boundary
+     * so every caller of the entity, including a reversal, is covered.
+     */
     public void credit(long amountMinor) {
         if (amountMinor <= 0) {
             throw new IllegalArgumentException("Amount must be positive");
         }
-        balanceMinor += amountMinor;
+        try {
+            balanceMinor = Math.addExact(balanceMinor, amountMinor);
+        } catch (ArithmeticException overflow) {
+            throw new IllegalStateException("Crediting " + amountMinor + " to a balance of "
+                    + balanceMinor + " would overflow the ledger's largest balance", overflow);
+        }
     }
 
     public UUID getId() {
