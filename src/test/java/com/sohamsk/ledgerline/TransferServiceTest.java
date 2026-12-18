@@ -113,6 +113,40 @@ class TransferServiceTest {
     }
 
     @Test
+    @DisplayName("a transfer that would overflow the receiving balance is refused and leaves no trace")
+    void overflowIsRefused() {
+        AccountResponse full = service.createAccount("Full", "INR", Long.MAX_VALUE);
+
+        assertThatThrownBy(() -> service.transfer(new TransferRequest(alice.id(), full.id(), 1, "INR", "overflow"),
+                "key-overflow"))
+                .isInstanceOf(LedgerException.InvalidTransfer.class);
+
+        assertThat(service.accountBalance(alice.id()).balanceMinor()).isEqualTo(100_000);
+        assertThat(service.accountBalance(full.id()).balanceMinor()).isEqualTo(Long.MAX_VALUE);
+        assertThat(transfers.count()).isZero();
+        assertThat(entries.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("a reversal that would overflow the account it pays back is refused")
+    void reversalOverflowIsRefused() {
+        AccountResponse full = service.createAccount("Full", "INR", Long.MAX_VALUE);
+        TransferResponse forward = service.transfer(
+                new TransferRequest(full.id(), bob.id(), 1_000, "INR", "out of full"), "key-out");
+        // Put the thousand back so the account it came from sits at the ceiling again; the reversal
+        // now has nowhere to land.
+        service.transfer(new TransferRequest(bob.id(), full.id(), 1_000, "INR", "back in"), "key-in");
+        assertThat(service.accountBalance(full.id()).balanceMinor()).isEqualTo(Long.MAX_VALUE);
+
+        assertThatThrownBy(() -> service.reverse(forward.id()))
+                .isInstanceOf(LedgerException.InvalidTransfer.class);
+
+        assertThat(service.accountBalance(full.id()).balanceMinor()).isEqualTo(Long.MAX_VALUE);
+        assertThat(service.accountBalance(bob.id()).balanceMinor()).isEqualTo(5_000);
+        assertThat(transfers.count()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("currencies must match on both accounts")
     void currencyMismatchIsRefused() {
         AccountResponse euro = service.createAccount("Carol", "EUR", 10_000);
