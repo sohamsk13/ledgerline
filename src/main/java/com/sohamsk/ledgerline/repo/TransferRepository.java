@@ -25,6 +25,14 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
     Optional<Transfer> findWithLockById(@Param("id") UUID id);
 
     /**
+     * The transfer that this one reversed, if this transfer is itself a reversal. Undoing a
+     * reversal has to put that transfer back in force, so it is read under the same row lock.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Transfer t where t.reversedBy = :reversalId")
+    Optional<Transfer> findReversedBy(@Param("reversalId") UUID reversalId);
+
+    /**
      * Transfers the caller sent, newest first. Scoped by the source account's owner for the same
      * reason {@code GET /transfers/{id}} is: a transfer the caller did not send is none of their
      * business, so the console cannot be used to read someone else's activity.
