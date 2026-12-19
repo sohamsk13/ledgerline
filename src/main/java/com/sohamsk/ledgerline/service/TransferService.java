@@ -232,6 +232,10 @@ public class TransferService {
                 new LedgerEntry(reversal.getId(), fromId, Direction.CREDIT, amount)));
 
         original.markReversed(reversal.getId());
+        // If the transfer being reversed is itself a reversal, undoing it puts the transfer it
+        // undid back in force. Leaving that one marked REVERSED would have the ledger say the
+        // transfer was undone while its money is where it started.
+        transfers.findReversedBy(transferId).ifPresent(undone -> undone.markRestored());
         outbox.save(new OutboxEvent(reversal.getId(), "transfer.reversed", payload(reversal)));
         count("ledgerline.transfers.reversed");
 

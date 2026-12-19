@@ -74,6 +74,15 @@ public class Transfer {
         this.reversedBy = reversalId;
     }
 
+    /**
+     * Puts a reversed transfer back in force, for when the transfer that reversed it is itself
+     * reversed. The money is where it started again, so the row must not keep saying REVERSED.
+     */
+    public void markRestored() {
+        this.status = TransferStatus.COMPLETED;
+        this.reversedBy = null;
+    }
+
     public UUID getReversedBy() {
         return reversedBy;
     }

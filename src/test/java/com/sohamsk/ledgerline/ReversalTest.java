@@ -114,6 +114,31 @@ class ReversalTest {
     }
 
     @Test
+    void reversingAReversalPutsTheOriginalBackInForce() throws Exception {
+        String original = transfer(1_200);
+        MvcResult first = mvc.perform(post("/api/v1/transfers/" + original + "/reverse")
+                        .header("X-Caller-Id", "Alice"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String reversal = json.readTree(first.getResponse().getContentAsString()).get("id").asText();
+
+        // Undoing the reversal moves the money back where it started, so the transfer it had
+        // undone is in force again and must not still read REVERSED.
+        mvc.perform(post("/api/v1/transfers/" + reversal + "/reverse").header("X-Caller-Id", "Bob"))
+                .andExpect(status().isCreated());
+
+        assertThat(balance(alice, "Alice")).isEqualTo(98_800);
+        assertThat(balance(bob, "Bob")).isEqualTo(1_200);
+
+        mvc.perform(get("/api/v1/transfers/" + original).header("X-Caller-Id", "Alice"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        mvc.perform(get("/api/v1/transfers/" + reversal).header("X-Caller-Id", "Bob"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REVERSED"));
+    }
+
+    @Test
     void secondReversalIsAConflict() throws Exception {
         String original = transfer(1_000);
         mvc.perform(post("/api/v1/transfers/" + original + "/reverse").header("X-Caller-Id", "Alice"))
