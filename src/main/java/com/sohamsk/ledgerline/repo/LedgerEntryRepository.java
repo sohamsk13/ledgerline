@@ -25,9 +25,33 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
             """)
     List<AccountNet> netMovementByAccount();
 
+    /**
+     * Leg totals per transfer and direction. A transfer is only a double entry if it has exactly one
+     * debit leg and one credit leg of the same amount, so the pairs are read together here.
+     */
+    @Query("""
+            select e.transferId as transferId,
+                   e.direction as direction,
+                   count(e) as legs,
+                   sum(e.amountMinor) as totalMinor
+            from LedgerEntry e
+            group by e.transferId, e.direction
+            """)
+    List<TransferLegTotal> legTotalsByTransfer();
+
     interface AccountNet {
         UUID getAccountId();
 
         Long getNetMinor();
+    }
+
+    interface TransferLegTotal {
+        UUID getTransferId();
+
+        com.sohamsk.ledgerline.domain.Direction getDirection();
+
+        Long getLegs();
+
+        Long getTotalMinor();
     }
 }
