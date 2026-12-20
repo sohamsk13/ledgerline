@@ -7,10 +7,11 @@ import java.util.UUID;
 public record ReconciliationReport(
         Instant runAt,
         int accountsChecked,
-        List<Drift> drifts) {
+        List<Drift> drifts,
+        List<UnbalancedTransfer> unbalancedTransfers) {
 
     public boolean balanced() {
-        return drifts.isEmpty();
+        return drifts.isEmpty() && unbalancedTransfers.isEmpty();
     }
 
     /**
@@ -22,5 +23,18 @@ public record ReconciliationReport(
             long storedBalanceMinor,
             long ledgerBalanceMinor,
             long deltaMinor) {
+    }
+
+    /**
+     * A transfer whose legs are not a double entry: not one debit and one credit of the same amount.
+     * Balances can still agree when a leg is missing from both sides, so this is the check that says
+     * the ledger itself is broken rather than the cached balance.
+     */
+    public record UnbalancedTransfer(
+            UUID transferId,
+            int debitLegs,
+            int creditLegs,
+            long debitTotalMinor,
+            long creditTotalMinor) {
     }
 }
