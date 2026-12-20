@@ -2,14 +2,17 @@ package com.sohamsk.ledgerline.service;
 
 import com.sohamsk.ledgerline.api.ReconciliationReport;
 import com.sohamsk.ledgerline.domain.Account;
+import com.sohamsk.ledgerline.domain.Direction;
 import com.sohamsk.ledgerline.repo.AccountRepository;
 import com.sohamsk.ledgerline.repo.LedgerEntryRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -76,6 +79,39 @@ public class ReconciliationService {
         return Optional.ofNullable(lastScheduled.get());
     }
 
+    /**
+     * Transfers whose legs are not a double entry. The balance check above sees the money disagree
+     * when a leg goes missing, but it can only name the accounts that drifted; this names the
+     * transfer that broke, which is the thing someone has to look at.
+     */
+    @Transactional(readOnly = true)
+    public List<ReconciliationReport.UnbalancedTransfer> unbalancedTransfers() {
+        Map<UUID, long[]> debits = new HashMap<>();
+        Map<UUID, long[]> credits = new HashMap<>();
+        for (LedgerEntryRepository.TransferLegTotal total : entries.legTotalsByTransfer()) {
+            long legs = total.getLegs() == null ? 0 : total.getLegs();
+            long amount = total.getTotalMinor() == null ? 0 : total.getTotalMinor();
+            if (total.getDirection() == Direction.DEBIT) {
+                debits.put(total.getTransferId(), new long[] {legs, amount});
+            } else {
+                credits.put(total.getTransferId(), new long[] {legs, amount});
+            }
+        }
+
+        List<ReconciliationReport.UnbalancedTransfer> unbalanced = new ArrayList<>();
+        Set<UUID> ids = new HashSet<>(debits.keySet());
+        ids.addAll(credits.keySet());
+        for (UUID id : ids) {
+            long[] debit = debits.getOrDefault(id, new long[] {0, 0});
+            long[] credit = credits.getOrDefault(id, new long[] {0, 0});
+            if (debit[0] != 1 || credit[0] != 1 || debit[1] != credit[1]) {
+                unbalanced.add(new ReconciliationReport.UnbalancedTransfer(id, (int) debit[0], (int) credit[0],
+                        debit[1], credit[1]));
+            }
+        }
+        return unbalanced;
+    }
+
     @Transactional(readOnly = true)
     public ReconciliationReport reconcile() {
         Map<UUID, Long> netByAccount = new HashMap<>();
@@ -93,7 +129,8 @@ public class ReconciliationService {
             }
         }
 
-        ReconciliationReport report = new ReconciliationReport(Instant.now(), all.size(), List.copyOf(drifts));
+        ReconciliationReport report = new ReconciliationReport(Instant.now(), all.size(), List.copyOf(drifts),
+                unbalancedTransfers());
         if (report.balanced()) {
             log.info("reconciliation clean across {} accounts", report.accountsChecked());
         } else {

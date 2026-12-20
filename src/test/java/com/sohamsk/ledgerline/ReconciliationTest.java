@@ -65,6 +65,38 @@ class ReconciliationTest {
     }
 
     @Test
+    @DisplayName("a transfer that lost a leg is named, not just left as two drifted accounts")
+    void reportsATransferWithoutBothLegs() {
+        var transfer = service.transfer(new TransferRequest(alice.id(), bob.id(), 25_000, "INR", "one"), "key-1");
+        // Drop one leg, as a bug that posts half a transfer would. The balance check notices the money
+        // disagree, but it can only say which accounts drifted; it cannot say which transfer broke.
+        jdbc.update("delete from ledger_entries where direction = 'CREDIT'");
+
+        ReconciliationReport report = reconciliation.reconcile();
+
+        assertThat(report.balanced()).isFalse();
+        assertThat(report.unbalancedTransfers()).hasSize(1);
+        ReconciliationReport.UnbalancedTransfer broken = report.unbalancedTransfers().get(0);
+        assertThat(broken.transferId()).isEqualTo(transfer.id());
+        assertThat(broken.debitLegs()).isEqualTo(1);
+        assertThat(broken.creditLegs()).isZero();
+        assertThat(broken.debitTotalMinor()).isEqualTo(25_000);
+        assertThat(broken.creditTotalMinor()).isZero();
+    }
+
+    @Test
+    @DisplayName("a clean run reports no unbalanced transfers")
+    void cleanRunHasNoUnbalancedTransfers() {
+        service.transfer(new TransferRequest(alice.id(), bob.id(), 25_000, "INR", "one"), "key-1");
+        service.reverse(transfers.findAll().get(0).getId());
+
+        ReconciliationReport report = reconciliation.reconcile();
+
+        assertThat(report.unbalancedTransfers()).isEmpty();
+        assertThat(report.balanced()).isTrue();
+    }
+
+    @Test
     @DisplayName("a balance that drifted away from the ledger is reported with the exact delta")
     void reportsDrift() {
         service.transfer(new TransferRequest(alice.id(), bob.id(), 25_000, "INR", "one"), "key-1");

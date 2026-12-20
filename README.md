@@ -51,8 +51,10 @@ The bundled console, recorded from `main`: open an account with an opening balan
   failing relay is retried with exponential backoff and, once the retry budget is spent, the event is
   marked DEAD and kept rather than dropped.
 - `GET /api/v1/reconciliation` rebuilds every balance from the ledger entries and reports any account
-  whose stored balance disagrees, with the exact delta. The same check runs on a schedule and publishes the
-  drifted-account count as a gauge, so drift shows up without anyone calling the endpoint.
+  whose stored balance disagrees, with the exact delta. It also checks the entries themselves: a transfer
+  whose legs are not one debit and one credit of the same amount is named in `unbalancedTransfers`, which
+  says which transfer broke rather than only which accounts moved. The same check runs on a schedule and
+  publishes the drifted-account count as a gauge, so drift shows up without anyone calling the endpoint.
 
 ## API
 
@@ -231,7 +233,7 @@ src/main/resources/db/migration/   V1 schema, V2 opening balance
 | `TransferApiTest` | HTTP status codes: 201 then 200 on replay, 409 on insufficient funds, 400 without a key |
 | `AuthorizationTest` | 403 moving money out of another owner's account and reading their balance, 403 replaying their key, 400 without a caller header, and unchanged balances after a refusal |
 | `ConcurrencyTest` | opposing transfers do not deadlock; duplicate requests move money exactly once |
-| `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta |
+| `ReconciliationTest` | clean after real transfers; reports a balance that drifted with the exact delta; names a transfer that lost a leg |
 | `MetricsTest` | each outcome increments its own counter; the outbox gauge reports lag |
 | `ReconciliationJobTest` | a scheduled run leaves the drift gauge at zero, and publishes the count when a balance has drifted |
 | `OutboxRetryTest` | a failed relay waits out a backoff, recovers on the next attempt, and dead-letters after the budget |
