@@ -87,6 +87,25 @@ class OutboxRetryTest {
     }
 
     @Test
+    @DisplayName("the first retry waits one base delay, and the second waits twice it")
+    void retriesBackOffFromTheConfiguredBase() throws Exception {
+        doThrow(new IllegalStateException("broker down")).when(relay).relay(any());
+
+        publisher.publishPending();
+        Instant afterFirst = Instant.now();
+        Instant firstWait = only().getNextAttemptAt();
+
+        assertThat(firstWait).isBetween(afterFirst.plusMillis(700), afterFirst.plusMillis(1_500));
+
+        makeDue();
+        publisher.publishPending();
+        Instant afterSecond = Instant.now();
+        Instant secondWait = only().getNextAttemptAt();
+
+        assertThat(secondWait).isBetween(afterSecond.plusMillis(1_700), afterSecond.plusMillis(2_500));
+    }
+
+    @Test
     @DisplayName("a relay that recovers marks the event relayed on the next attempt")
     void recoversOnNextAttempt() throws Exception {
         doThrow(new IllegalStateException("broker down")).doNothing().when(relay).relay(any());
