@@ -55,7 +55,7 @@ public class OutboxPublisher {
                 event.markPublished();
                 counter("ledgerline.outbox.relayed").increment();
             } catch (Exception failure) {
-                boolean dead = event.markFailed(failure.getMessage(), nextAttempt(now, event.getAttempts() + 1),
+                boolean dead = event.markFailed(failure.getMessage(), nextAttempt(now, event.getAttempts()),
                         maxAttempts);
                 counter(dead ? "ledgerline.outbox.dead_lettered" : "ledgerline.outbox.retried").increment();
                 log.warn("relay of {} for aggregate {} failed on attempt {}{}: {}", event.getEventType(),
@@ -66,8 +66,13 @@ public class OutboxPublisher {
         return due.size();
     }
 
-    private Instant nextAttempt(Instant now, int attempts) {
-        long multiplier = 1L << Math.min(attempts, 10);
+    /**
+     * The wait after a failed attempt: one base delay for the first retry, doubling for each attempt
+     * already spent. The count passed in is the attempts before this failure, so the first retry
+     * waits the configured base delay rather than twice it.
+     */
+    private Instant nextAttempt(Instant now, int previousAttempts) {
+        long multiplier = 1L << Math.min(previousAttempts, 10);
         return now.plusMillis(baseBackoff.toMillis() * multiplier);
     }
 
