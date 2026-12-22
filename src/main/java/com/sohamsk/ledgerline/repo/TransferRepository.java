@@ -1,6 +1,7 @@
 package com.sohamsk.ledgerline.repo;
 
 import com.sohamsk.ledgerline.domain.Transfer;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,4 +44,18 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             order by t.createdAt desc
             """)
     List<Transfer> findSentBy(@Param("ownerName") String ownerName, Pageable pageable);
+
+    /**
+     * The same list, starting after {@code before}: the next page a client asks for with the
+     * {@code createdAt} of the last entry it already has. A separate query rather than a null
+     * check on {@code before}, so the timestamp parameter is always bound.
+     */
+    @Query("""
+            select t from Transfer t
+            where t.fromAccountId in (select a.id from Account a where a.ownerName = :ownerName)
+              and t.createdAt < :before
+            order by t.createdAt desc
+            """)
+    List<Transfer> findSentByBefore(@Param("ownerName") String ownerName, @Param("before") Instant before,
+                                    Pageable pageable);
 }
