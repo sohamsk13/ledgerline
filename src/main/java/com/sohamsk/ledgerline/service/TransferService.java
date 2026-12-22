@@ -18,6 +18,7 @@ import com.sohamsk.ledgerline.repo.TransferRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +35,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class TransferService {
+
+    /** Transfers per page when the caller does not ask for a size. */
+    private static final int DEFAULT_PAGE_SIZE = 100;
+
+    /** The largest page a caller can ask for, so the list cannot be pulled in one unbounded query. */
+    private static final int MAX_PAGE_SIZE = 500;
 
     private final AccountRepository accounts;
     private final TransferRepository transfers;
@@ -74,8 +81,20 @@ public class TransferService {
     /** The transfers this caller sent, newest first, with the key needed to replay each one. */
     @Transactional(readOnly = true)
     public List<TransferListEntry> transfersSentBy(String caller) {
-        return transfers.findSentBy(caller, PageRequest.of(0, 100))
-                .stream()
+        return transfersSentBy(caller, null, null);
+    }
+
+    /**
+     * Transfers the caller sent, newest first, one page at a time. {@code limit} is capped so a caller
+     * cannot ask for an unbounded list. {@code before} is the {@code createdAt} of the last entry of
+     * the page the caller already has, which is how a client walks back past the first page.
+     */
+    public List<TransferListEntry> transfersSentBy(String caller, Integer limit, Instant before) {
+        int size = limit == null ? DEFAULT_PAGE_SIZE : Math.max(1, Math.min(limit, MAX_PAGE_SIZE));
+        List<Transfer> sent = before == null
+                ? transfers.findSentBy(caller, PageRequest.of(0, size))
+                : transfers.findSentByBefore(caller, before, PageRequest.of(0, size));
+        return sent.stream()
                 .map(TransferListEntry::from)
                 .toList();
     }
