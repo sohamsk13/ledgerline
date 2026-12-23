@@ -114,8 +114,21 @@ export function createAccount(input: {
   });
 }
 
-export function listTransfers(caller: string): Promise<TransferEntry[]> {
-  return request<TransferEntry[]>('/api/v1/transfers', {
+export type TransferCursor = { before: string; beforeId: string };
+
+/**
+ * One page of transfers, newest first. Pass the cursor of the last row you have to read further back:
+ * the pair is the row's createdAt and id, so rows that share an instant are not skipped.
+ */
+export function listTransfers(caller: string, cursor?: TransferCursor): Promise<TransferEntry[]> {
+  const params = new URLSearchParams();
+  if (cursor) {
+    params.set('before', cursor.before);
+    params.set('beforeId', cursor.beforeId);
+  }
+  const query = params.toString();
+
+  return request<TransferEntry[]>(`/api/v1/transfers${query ? `?${query}` : ''}`, {
     headers: { 'X-Caller-Id': caller },
   });
 }
