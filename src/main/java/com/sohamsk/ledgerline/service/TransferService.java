@@ -90,10 +90,24 @@ public class TransferService {
      * the page the caller already has, which is how a client walks back past the first page.
      */
     public List<TransferListEntry> transfersSentBy(String caller, Integer limit, Instant before) {
+        return transfersSentBy(caller, limit, before, null);
+    }
+
+    /**
+     * Transfers the caller sent, newest first, one page at a time. {@code limit} is capped so a caller
+     * cannot ask for an unbounded list. The cursor is the last entry of the page the caller already
+     * has: its {@code createdAt} and its id together, because timestamps are not unique and a
+     * boundary drawn on the timestamp alone would drop the rest of a tie.
+     */
+    public List<TransferListEntry> transfersSentBy(String caller, Integer limit, Instant before, UUID beforeId) {
+        if ((before == null) != (beforeId == null)) {
+            throw new LedgerException.InvalidTransfer("before and beforeId must be given together");
+        }
+
         int size = limit == null ? DEFAULT_PAGE_SIZE : Math.max(1, Math.min(limit, MAX_PAGE_SIZE));
         List<Transfer> sent = before == null
                 ? transfers.findSentBy(caller, PageRequest.of(0, size))
-                : transfers.findSentByBefore(caller, before, PageRequest.of(0, size));
+                : transfers.findSentByBefore(caller, before, beforeId, PageRequest.of(0, size));
         return sent.stream()
                 .map(TransferListEntry::from)
                 .toList();
