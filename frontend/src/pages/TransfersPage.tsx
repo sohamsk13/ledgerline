@@ -10,6 +10,9 @@ import {
 import { formatMinor, formatStamp, shortId } from '../format';
 import { CopyButton, EmptyState, Pill } from '../ui';
 
+/** Rows asked for per page. The API caps a page at 500. */
+const PAGE_SIZE = 100;
+
 type Props = {
   caller: string;
   directory: AccountSummary[];
@@ -21,16 +24,40 @@ export function TransfersPage({ caller, directory, onLedgerChanged }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [replaying, setReplaying] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, TransferAttempt>>({});
+  const [more, setMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setTransfers(await listTransfers(caller));
+      const page = await listTransfers(caller);
+      setTransfers(page);
+      setMore(page.length === PAGE_SIZE);
       setError(null);
     } catch (failure) {
       setTransfers([]);
+      setMore(false);
       setError(describeError(failure));
     }
   }, [caller]);
+
+  const loadMore = useCallback(async () => {
+    if (!transfers || transfers.length === 0) {
+      return;
+    }
+
+    const last = transfers[transfers.length - 1];
+    setLoadingMore(true);
+    try {
+      const page = await listTransfers(caller, { before: last.createdAt, beforeId: last.id });
+      setTransfers((current) => [...(current ?? []), ...page]);
+      setMore(page.length === PAGE_SIZE);
+      setError(null);
+    } catch (failure) {
+      setError(describeError(failure));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [caller, transfers]);
 
   useEffect(() => {
     void load();
@@ -180,6 +207,13 @@ export function TransfersPage({ caller, directory, onLedgerChanged }: Props) {
               })}
             </tbody>
           </table>
+          {more ? (
+            <div className="table-more">
+              <button type="button" className="btn" onClick={() => void loadMore()} disabled={loadingMore}>
+                {loadingMore ? 'Loading…' : 'Load older transfers'}
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
     </div>
