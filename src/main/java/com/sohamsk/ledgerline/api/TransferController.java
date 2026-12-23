@@ -70,8 +70,9 @@ public class TransferController {
     public List<TransferListEntry> transfers(@RequestHeader("X-Caller-Id") String caller,
                                              @RequestParam(required = false) Integer limit,
                                              @RequestParam(required = false)
-                                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant before) {
-        return transfers.transfersSentBy(caller, limit, before);
+                                             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant before,
+                                             @RequestParam(required = false) UUID beforeId) {
+        return transfers.transfersSentBy(caller, limit, before, beforeId);
     }
 
     @GetMapping("/transfers/{id}")
