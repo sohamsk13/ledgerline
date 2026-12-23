@@ -41,21 +41,22 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
     @Query("""
             select t from Transfer t
             where t.fromAccountId in (select a.id from Account a where a.ownerName = :ownerName)
-            order by t.createdAt desc
+            order by t.createdAt desc, t.id desc
             """)
     List<Transfer> findSentBy(@Param("ownerName") String ownerName, Pageable pageable);
 
     /**
-     * The same list, starting after {@code before}: the next page a client asks for with the
-     * {@code createdAt} of the last entry it already has. A separate query rather than a null
-     * check on {@code before}, so the timestamp parameter is always bound.
+     * The same list, starting after the cursor of the last row the caller already has. The
+     * comparison uses the same (createdAt, id) pair the list is ordered by: timestamps are not
+     * unique, so a boundary that compared only createdAt would drop every row sharing that instant
+     * and the rest of the tie with it. The id breaks the tie in both the order and the comparison.
      */
     @Query("""
             select t from Transfer t
             where t.fromAccountId in (select a.id from Account a where a.ownerName = :ownerName)
-              and t.createdAt < :before
-            order by t.createdAt desc
+              and (t.createdAt < :before or (t.createdAt = :before and t.id < :beforeId))
+            order by t.createdAt desc, t.id desc
             """)
     List<Transfer> findSentByBefore(@Param("ownerName") String ownerName, @Param("before") Instant before,
-                                    Pageable pageable);
+                                    @Param("beforeId") UUID beforeId, Pageable pageable);
 }
