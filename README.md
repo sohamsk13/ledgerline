@@ -85,7 +85,7 @@ id. Change the amount and keep the key and you get `409 idempotency_conflict`.
 | `GET /api/v1/accounts` | Account directory (id, owner, currency). No balances: those stay behind the per-account call |
 | `GET /api/v1/accounts/{id}` | Current balance, owner only |
 | `POST /api/v1/transfers` | Move money, idempotent on the `Idempotency-Key` header |
-| `GET /api/v1/transfers` | Transfers the caller sent, newest first, each with the key needed to replay it. Paged: `limit` (default 100, max 500) and the cursor pair `before` + `beforeId`, the `createdAt` and id of the last row you have |
+| `GET /api/v1/transfers` | Transfers the caller sent, newest first, each with the key needed to replay it. Paged: `limit` (default 100, max 500, below 1 is a 400) and the cursor pair `before` + `beforeId`, the `createdAt` and id of the last row you have |
 | `GET /api/v1/transfers/{id}` | Transfer status, source-account owner only |
 | `GET /api/v1/reconciliation` | Rebuild balances from the ledger and report drift |
 

@@ -117,6 +117,19 @@ class TransferApiTest {
     }
 
     @Test
+    void transfersRejectANonPositiveLimit() throws Exception {
+        // A limit below one used to be clamped to a single row, so a caller who asked for nothing
+        // got one row back and no sign that the request was wrong.
+        for (String limit : List.of("0", "-5")) {
+            mvc.perform(get("/api/v1/transfers")
+                            .param("limit", limit)
+                            .header("X-Caller-Id", "Pager"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("invalid_transfer"));
+        }
+    }
+
+    @Test
     void transfersPageThroughRowsThatShareATimestamp() throws Exception {
         // A caller of its own, so the page only holds the transfers this test sent.
         String from = createAccount("Ties", 100_000);

@@ -94,8 +94,9 @@ public class TransferService {
     }
 
     /**
-     * Transfers the caller sent, newest first, one page at a time. {@code limit} is capped so a caller
-     * cannot ask for an unbounded list. The cursor is the last entry of the page the caller already
+     * Transfers the caller sent, newest first, one page at a time. {@code limit} must be at least 1 and
+     * is capped at {@link #MAX_PAGE_SIZE}, so a caller can neither ask for an unbounded list nor send a
+     * limit that silently means something else. The cursor is the last entry of the page the caller already
      * has: its {@code createdAt} and its id together, because timestamps are not unique and a
      * boundary drawn on the timestamp alone would drop the rest of a tie.
      */
@@ -103,8 +104,11 @@ public class TransferService {
         if ((before == null) != (beforeId == null)) {
             throw new LedgerException.InvalidTransfer("before and beforeId must be given together");
         }
+        if (limit != null && limit < 1) {
+            throw new LedgerException.InvalidTransfer("limit must be at least 1");
+        }
 
-        int size = limit == null ? DEFAULT_PAGE_SIZE : Math.max(1, Math.min(limit, MAX_PAGE_SIZE));
+        int size = limit == null ? DEFAULT_PAGE_SIZE : Math.min(limit, MAX_PAGE_SIZE);
         List<Transfer> sent = before == null
                 ? transfers.findSentBy(caller, PageRequest.of(0, size))
                 : transfers.findSentByBefore(caller, before, beforeId, PageRequest.of(0, size));
