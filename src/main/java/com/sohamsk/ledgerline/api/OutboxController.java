@@ -41,7 +41,11 @@ public class OutboxController {
     @GetMapping
     public List<OutboxEntry> list(@RequestParam(defaultValue = "DEAD") OutboxStatus status,
                                   @RequestParam(defaultValue = "50") int limit) {
-        int bounded = Math.max(1, Math.min(limit, MAX_LIMIT));
+        if (limit < 1) {
+            throw new LedgerException.InvalidRequest("limit must be at least 1");
+        }
+
+        int bounded = Math.min(limit, MAX_LIMIT);
         return events.findByStatusOrderByCreatedAtAsc(status, PageRequest.of(0, bounded)).stream()
                 .map(OutboxEntry::of)
                 .toList();
