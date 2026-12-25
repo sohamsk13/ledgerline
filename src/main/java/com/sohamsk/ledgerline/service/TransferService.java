@@ -105,7 +105,7 @@ public class TransferService {
             throw new LedgerException.InvalidTransfer("before and beforeId must be given together");
         }
         if (limit != null && limit < 1) {
-            throw new LedgerException.InvalidTransfer("limit must be at least 1");
+            throw new LedgerException.InvalidRequest("limit must be at least 1");
         }
 
         int size = limit == null ? DEFAULT_PAGE_SIZE : Math.min(limit, MAX_PAGE_SIZE);
