@@ -125,7 +125,7 @@ class TransferApiTest {
                             .param("limit", limit)
                             .header("X-Caller-Id", "Pager"))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("invalid_transfer"));
+                    .andExpect(jsonPath("$.code").value("invalid_request"));
         }
     }
 

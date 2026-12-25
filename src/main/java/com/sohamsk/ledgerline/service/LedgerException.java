@@ -68,6 +68,13 @@ public class LedgerException extends RuntimeException {
         }
     }
 
+    /** A request parameter the endpoint cannot honour, before any ledger rule is involved. */
+    public static class InvalidRequest extends LedgerException {
+        public InvalidRequest(String message) {
+            super("invalid_request", message);
+        }
+    }
+
     public static class InvalidTransfer extends LedgerException {
         public InvalidTransfer(String message) {
             super("invalid_transfer", message);

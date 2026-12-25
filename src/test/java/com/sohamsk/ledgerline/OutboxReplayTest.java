@@ -30,6 +30,16 @@ class OutboxReplayTest {
     @Autowired
     private OutboxEventRepository outbox;
 
+    @Test
+    @DisplayName("the outbox list refuses a limit below one instead of clamping it")
+    void outboxRejectsANonPositiveLimit() throws Exception {
+        for (String limit : java.util.List.of("0", "-5")) {
+            mvc.perform(get("/api/v1/outbox").param("limit", limit))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("invalid_request"));
+        }
+    }
+
     @BeforeEach
     void reset() {
         outbox.deleteAll();
