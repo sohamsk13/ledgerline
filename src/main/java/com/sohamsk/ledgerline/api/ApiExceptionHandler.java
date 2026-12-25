@@ -31,7 +31,8 @@ public class ApiExceptionHandler {
         return body(HttpStatus.FORBIDDEN, exception);
     }
 
-    @ExceptionHandler({LedgerException.InvalidTransfer.class, LedgerException.CurrencyMismatch.class})
+    @ExceptionHandler({LedgerException.InvalidTransfer.class, LedgerException.CurrencyMismatch.class,
+            LedgerException.InvalidRequest.class})
     public ResponseEntity<Map<String, Object>> badRequest(LedgerException exception) {
         return body(HttpStatus.BAD_REQUEST, exception);
     }
