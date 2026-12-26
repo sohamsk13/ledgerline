@@ -92,7 +92,8 @@ id. Change the amount and keep the key and you get `409 idempotency_conflict`.
 Errors come back with a stable `code` (`insufficient_funds`, `currency_mismatch`, `idempotency_conflict`,
 `account_not_found`, `invalid_transfer`, `invalid_request`, `not_account_owner`, `missing_header`) so clients can
 branch on the code instead of the message. A `limit` below 1 is an `invalid_request` on both paged endpoints:
-the outbox list and the transfer list.
+the outbox list and the transfer list, and so is a parameter that cannot be converted at all, such as
+`limit=abc` or a `before` that is not an instant.
 
 ## Console
 

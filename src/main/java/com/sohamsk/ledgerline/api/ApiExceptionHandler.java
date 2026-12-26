@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -35,6 +36,13 @@ public class ApiExceptionHandler {
             LedgerException.InvalidRequest.class})
     public ResponseEntity<Map<String, Object>> badRequest(LedgerException exception) {
         return body(HttpStatus.BAD_REQUEST, exception);
+    }
+
+    /** A query parameter Spring could not convert, such as {@code limit=abc} or a bad instant. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> unconvertibleParameter(MethodArgumentTypeMismatchException exception) {
+        return body(HttpStatus.BAD_REQUEST, "invalid_request",
+                exception.getName() + " is not a valid value for this parameter");
     }
 
     @ExceptionHandler(MissingRequestHeaderException.class)
