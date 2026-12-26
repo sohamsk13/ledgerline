@@ -130,6 +130,19 @@ class TransferApiTest {
     }
 
     @Test
+    void transfersAnswerMalformedParametersInTheDocumentedShape() throws Exception {
+        // A parameter Spring cannot convert never reaches the controller, so without an explicit
+        // handler it answers with its own error body and no stable code for a client to branch on.
+        for (String[] query : new String[][] {{"limit", "abc"}, {"before", "yesterday"}}) {
+            mvc.perform(get("/api/v1/transfers")
+                            .param(query[0], query[1])
+                            .header("X-Caller-Id", "Pager"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("invalid_request"));
+        }
+    }
+
+    @Test
     void transfersPageThroughRowsThatShareATimestamp() throws Exception {
         // A caller of its own, so the page only holds the transfers this test sent.
         String from = createAccount("Ties", 100_000);
