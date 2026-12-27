@@ -20,6 +20,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,8 +63,22 @@ public class TransferService {
 
     @Transactional
     public AccountResponse createAccount(String ownerName, String currency, long openingBalanceMinor) {
-        Account account = accounts.save(new Account(ownerName, currency.toUpperCase(), openingBalanceMinor));
+        String code = currency.toUpperCase();
+        requireIsoCurrency(code);
+        Account account = accounts.save(new Account(ownerName, code, openingBalanceMinor));
         return AccountResponse.from(account);
+    }
+
+    /**
+     * A ledger holds money in a real currency, so a three-letter code the runtime does not know is
+     * refused here rather than stored and rendered as a broken amount later.
+     */
+    private static void requireIsoCurrency(String code) {
+        try {
+            Currency.getInstance(code);
+        } catch (IllegalArgumentException unknown) {
+            throw new LedgerException.InvalidRequest(code + " is not an ISO 4217 currency code");
+        }
     }
 
     /**
