@@ -117,6 +117,20 @@ class TransferApiTest {
     }
 
     @Test
+    void accountsRejectACurrencyThatIsNotIso4217() throws Exception {
+        // A three-letter code the JDK does not know used to be stored as given, and the console then
+        // threw while formatting any balance on that account.
+        mvc.perform(post("/api/v1/accounts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "ownerName", "BadCurrency",
+                                "currency", "ABC",
+                                "openingBalanceMinor", 0))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_request"));
+    }
+
+    @Test
     void transfersRejectANonPositiveLimit() throws Exception {
         // A limit below one used to be clamped to a single row, so a caller who asked for nothing
         // got one row back and no sign that the request was wrong.

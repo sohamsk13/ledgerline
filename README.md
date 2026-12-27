@@ -81,7 +81,7 @@ id. Change the amount and keep the key and you get `409 idempotency_conflict`.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /api/v1/accounts` | Create an account with an opening balance |
+| `POST /api/v1/accounts` | Create an account with an opening balance. `currency` must be an ISO 4217 code: anything else is a 400 |
 | `GET /api/v1/accounts` | Account directory (id, owner, currency). No balances: those stay behind the per-account call |
 | `GET /api/v1/accounts/{id}` | Current balance, owner only |
 | `POST /api/v1/transfers` | Move money, idempotent on the `Idempotency-Key` header |
