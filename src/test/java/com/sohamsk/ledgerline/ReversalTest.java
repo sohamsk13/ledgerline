@@ -183,4 +183,34 @@ class ReversalTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("insufficient_funds"));
     }
+
+    @Test
+    void aTransferRestoredByReversingItsReversalIsNotReversedASecondTime() throws Exception {
+        String original = transfer(9_000);
+        String reversal = json.readTree(mvc.perform(post("/api/v1/transfers/" + original + "/reverse")
+                        .header("X-Caller-Id", "Alice"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).get("id").asText();
+
+        // Undo the undo: the original is in force again, which is a state it was in before.
+        mvc.perform(post("/api/v1/transfers/" + reversal + "/reverse").header("X-Caller-Id", "Bob"))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/v1/transfers/" + original).header("X-Caller-Id", "Alice"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+        long aliceAfterChain = balance(alice, "Alice");
+        long bobAfterChain = balance(bob, "Bob");
+        assertThat(aliceAfterChain).isEqualTo(91_000);
+        assertThat(bobAfterChain).isEqualTo(9_000);
+
+        // The original is COMPLETED again, but it has already been reversed once. A second reversal
+        // would move the same money out a second time, and this endpoint takes no idempotency key
+        // from the caller, so a repeated request must not be able to do it.
+        mvc.perform(post("/api/v1/transfers/" + original + "/reverse").header("X-Caller-Id", "Alice"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("already_reversed"));
+
+        assertThat(balance(alice, "Alice")).isEqualTo(aliceAfterChain);
+        assertThat(balance(bob, "Bob")).isEqualTo(bobAfterChain);
+    }
 }
