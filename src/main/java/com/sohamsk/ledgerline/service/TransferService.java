@@ -248,6 +248,17 @@ public class TransferService {
             throw new LedgerException.AlreadyReversed("Transfer " + transferId + " is already reversed by "
                     + original.getReversedBy());
         }
+        // A transfer whose reversal was itself reversed is COMPLETED again, and its reversedBy is
+        // cleared, so the check above no longer sees that it was ever undone. The reversal row is
+        // still there under a fixed idempotency key, and it is the only record of that: without this
+        // check the second reversal would be built with the same key and die on the unique index,
+        // answering 500. Refuse it instead. The endpoint takes no idempotency key from the caller,
+        // so a repeated request must never be able to move the same money out twice.
+        if (transfers.findByIdempotencyKey("reversal:" + transferId).isPresent()) {
+            throw new LedgerException.AlreadyReversed("Transfer " + transferId
+                    + " was already reversed once, and that reversal was itself reversed; it is in force "
+                    + "again and will not be reversed a second time");
+        }
         UUID fromId = original.getFromAccountId();
         UUID toId = original.getToAccountId();
         long amount = original.getAmountMinor();
