@@ -21,6 +21,20 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
     List<OutboxEvent> findByStatusOrderByCreatedAtAsc(OutboxStatus status, Pageable pageable);
 
     /**
+     * One page of rows in one state, starting after the cursor. The list is ordered by
+     * {@code (createdAt, id)} and the cursor compares the same pair, because timestamps are not
+     * unique: a boundary drawn on the timestamp alone would drop every row sharing that instant.
+     */
+    @Query("""
+            select e from OutboxEvent e
+            where e.status = :status
+              and (e.createdAt > :before or (e.createdAt = :before and e.id > :beforeId))
+            order by e.createdAt asc, e.id asc
+            """)
+    List<OutboxEvent> findByStatusAfter(@Param("status") OutboxStatus status, @Param("before") Instant before,
+                                        @Param("beforeId") UUID beforeId, Pageable pageable);
+
+    /**
      * Rows that are pending and whose retry delay has passed. A row waiting out a backoff is not due,
      * which is what stops a failing downstream from being hammered.
      */
