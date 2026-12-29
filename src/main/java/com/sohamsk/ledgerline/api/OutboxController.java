@@ -37,18 +37,32 @@ public class OutboxController {
         this.events = events;
     }
 
-    /** Events in one state, oldest first. DEAD by default, because that is the state that needs a human. */
+    /**
+     * Events in one state, oldest first. DEAD by default, because that is the state that needs a human.
+     *
+     * <p>{@code before} and {@code beforeId} are the cursor: the {@code createdAt} and id of the last
+     * row the caller already has. Without a cursor a caller could only ever see the newest page, and
+     * every dead event past it would be unreachable. Both fields belong to the cursor and are given
+     * together or not at all, since a boundary drawn on the timestamp alone would drop the rest of a
+     * tie: timestamps are not unique.
+     */
     @GetMapping
     public List<OutboxEntry> list(@RequestParam(defaultValue = "DEAD") OutboxStatus status,
-                                  @RequestParam(defaultValue = "50") int limit) {
+                                  @RequestParam(defaultValue = "50") int limit,
+                                  @RequestParam(required = false) Instant before,
+                                  @RequestParam(required = false) UUID beforeId) {
         if (limit < 1) {
             throw new LedgerException.InvalidRequest("limit must be at least 1");
         }
+        if ((before == null) != (beforeId == null)) {
+            throw new LedgerException.InvalidRequest("before and beforeId must be given together");
+        }
 
         int bounded = Math.min(limit, MAX_LIMIT);
-        return events.findByStatusOrderByCreatedAtAsc(status, PageRequest.of(0, bounded)).stream()
-                .map(OutboxEntry::of)
-                .toList();
+        List<OutboxEvent> page = before == null
+                ? events.findByStatusOrderByCreatedAtAsc(status, PageRequest.of(0, bounded))
+                : events.findByStatusAfter(status, before, beforeId, PageRequest.of(0, bounded));
+        return page.stream().map(OutboxEntry::of).toList();
     }
 
     /**

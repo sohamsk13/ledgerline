@@ -120,4 +120,51 @@ class OutboxReplayTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].status").value("PENDING"));
     }
+
+    @Test
+    @DisplayName("the outbox list walks back with a cursor instead of stopping at the newest page")
+    void outboxListPagesWithACursor() throws Exception {
+        java.util.List<String> created = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            created.add(dead().getId().toString());
+        }
+
+        // The full list, oldest first, is the order the cursor has to reproduce.
+        java.util.List<String> seen = new java.util.ArrayList<>();
+        String before = null;
+        String beforeId = null;
+        for (int page = 0; page < 5; page++) {
+            var request = get("/api/v1/outbox").param("limit", "1");
+            if (before != null) {
+                request = request.param("before", before).param("beforeId", beforeId);
+            }
+            String body = mvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            var rows = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body);
+            if (rows.isEmpty()) {
+                break;
+            }
+            var row = rows.get(0);
+            seen.add(row.get("id").asText());
+            before = row.get("createdAt").asText();
+            beforeId = row.get("id").asText();
+        }
+
+        assertThat(seen).hasSize(3);
+        assertThat(seen).containsExactlyInAnyOrderElementsOf(created);
+    }
+
+    @Test
+    @DisplayName("a cursor missing one of its two fields is refused rather than guessed")
+    void outboxCursorNeedsBothFields() throws Exception {
+        OutboxEvent event = dead();
+
+        mvc.perform(get("/api/v1/outbox").param("before", event.getCreatedAt().toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_request"));
+        mvc.perform(get("/api/v1/outbox").param("beforeId", event.getId().toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_request"));
+    }
 }
