@@ -108,6 +108,27 @@ class LedgerInvariantTest {
         assertReversalFlagsAgree();
         assertNoMoneyWasCreated();
         assertNoTransferIsReversedTwice(sent);
+        assertEveryTransferPublishedExactlyOneEvent();
+    }
+
+    /**
+     * The outbox row is written in the same transaction as the posting, so a committed transfer can
+     * never exist without its event - and a retry that replays an idempotent request must not write a
+     * second one. One transfer, one event.
+     */
+    private void assertEveryTransferPublishedExactlyOneEvent() {
+        Map<UUID, Long> eventsPerTransfer = new HashMap<>();
+        outbox.findAll().forEach(event -> eventsPerTransfer.merge(event.getAggregateId(), 1L, Long::sum));
+
+        Set<UUID> transferIds = new HashSet<>();
+        for (Transfer transfer : transfers.findAll()) {
+            transferIds.add(transfer.getId());
+            assertThat(eventsPerTransfer.getOrDefault(transfer.getId(), 0L))
+                    .as("outbox events for transfer %s", transfer.getId())
+                    .isEqualTo(1L);
+        }
+        assertThat(eventsPerTransfer.keySet()).as("an event whose transfer does not exist")
+                .isSubsetOf(transferIds);
     }
 
     /**
