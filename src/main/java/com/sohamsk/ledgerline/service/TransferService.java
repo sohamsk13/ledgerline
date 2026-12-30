@@ -40,6 +40,10 @@ public class TransferService {
     /** Transfers per page when the caller does not ask for a size. */
     private static final int DEFAULT_PAGE_SIZE = 100;
 
+    /** The two directions the transfer list can be read in. */
+    private static final String SENT = "sent";
+    private static final String RECEIVED = "received";
+
     /** The largest page a caller can ask for, so the list cannot be pulled in one unbounded query. */
     private static final int MAX_PAGE_SIZE = 500;
 
@@ -116,6 +120,20 @@ public class TransferService {
      * boundary drawn on the timestamp alone would drop the rest of a tie.
      */
     public List<TransferListEntry> transfersSentBy(String caller, Integer limit, Instant before, UUID beforeId) {
+        return transfersFor(caller, SENT, limit, before, beforeId);
+    }
+
+    /**
+     * One page of the caller's transfers in one direction. {@code sent} is what the caller paid out of
+     * an account they own; {@code received} is what arrived in one. The two are separate lists rather
+     * than one merged history because a caller reading their own statement expects to choose which
+     * side they are looking at, and a bad direction is refused instead of being treated as the default.
+     */
+    public List<TransferListEntry> transfersFor(String caller, String direction, Integer limit, Instant before,
+                                                UUID beforeId) {
+        if (!SENT.equals(direction) && !RECEIVED.equals(direction)) {
+            throw new LedgerException.InvalidRequest("direction must be \"sent\" or \"received\"");
+        }
         if ((before == null) != (beforeId == null)) {
             throw new LedgerException.InvalidTransfer("before and beforeId must be given together");
         }
@@ -124,10 +142,18 @@ public class TransferService {
         }
 
         int size = limit == null ? DEFAULT_PAGE_SIZE : Math.min(limit, MAX_PAGE_SIZE);
-        List<Transfer> sent = before == null
-                ? transfers.findSentBy(caller, PageRequest.of(0, size))
-                : transfers.findSentByBefore(caller, before, beforeId, PageRequest.of(0, size));
-        return sent.stream()
+        boolean received = RECEIVED.equals(direction);
+        List<Transfer> page;
+        if (received) {
+            page = before == null
+                    ? transfers.findReceivedBy(caller, PageRequest.of(0, size))
+                    : transfers.findReceivedByBefore(caller, before, beforeId, PageRequest.of(0, size));
+        } else {
+            page = before == null
+                    ? transfers.findSentBy(caller, PageRequest.of(0, size))
+                    : transfers.findSentByBefore(caller, before, beforeId, PageRequest.of(0, size));
+        }
+        return page.stream()
                 .map(TransferListEntry::from)
                 .toList();
     }
