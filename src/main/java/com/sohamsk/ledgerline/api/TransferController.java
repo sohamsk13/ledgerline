@@ -46,8 +46,10 @@ public class TransferController {
      * that checks the caller owns it.
      */
     @GetMapping("/accounts")
-    public List<AccountSummary> accounts() {
-        return transfers.accountDirectory();
+    public List<AccountSummary> accounts(@RequestParam(required = false) Integer limit,
+                                         @RequestParam(required = false) String before,
+                                         @RequestParam(required = false) UUID beforeId) {
+        return transfers.accountDirectory(before, beforeId, limit);
     }
 
     @GetMapping("/accounts/{id}")
