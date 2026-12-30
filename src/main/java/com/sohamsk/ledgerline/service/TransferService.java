@@ -91,8 +91,27 @@ public class TransferService {
      */
     @Transactional(readOnly = true)
     public List<AccountSummary> accountDirectory() {
-        return accounts.findAll(Sort.by("ownerName").and(Sort.by("createdAt")))
-                .stream()
+        return accountDirectory(null, null, null);
+    }
+
+    /**
+     * One page of the account directory, in the same order as before: by owner name, then id. A
+     * directory with no bound was the last list in the API that could be pulled whole, and the id is
+     * part of the cursor because owner names are not unique.
+     */
+    public List<AccountSummary> accountDirectory(String before, UUID beforeId, Integer limit) {
+        if ((before == null) != (beforeId == null)) {
+            throw new LedgerException.InvalidRequest("before and beforeId must be given together");
+        }
+        if (limit != null && limit < 1) {
+            throw new LedgerException.InvalidRequest("limit must be at least 1");
+        }
+
+        int size = limit == null ? DEFAULT_PAGE_SIZE : Math.min(limit, MAX_PAGE_SIZE);
+        List<Account> page = before == null
+                ? accounts.findAllByOrderByOwnerNameAscIdAsc(PageRequest.of(0, size))
+                : accounts.findDirectoryAfter(before, beforeId, PageRequest.of(0, size));
+        return page.stream()
                 .map(AccountSummary::from)
                 .toList();
     }
