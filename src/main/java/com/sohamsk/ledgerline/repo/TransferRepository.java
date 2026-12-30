@@ -46,6 +46,28 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
     List<Transfer> findSentBy(@Param("ownerName") String ownerName, Pageable pageable);
 
     /**
+     * Transfers that arrived in an account the caller owns, newest first. Without this a payee could
+     * see the money in their balance and nowhere that says where it came from: the sent list is
+     * scoped to the source account, so an incoming transfer is invisible to the account it credits.
+     */
+    @Query("""
+            select t from Transfer t
+            where t.toAccountId in (select a.id from Account a where a.ownerName = :ownerName)
+            order by t.createdAt desc, t.id desc
+            """)
+    List<Transfer> findReceivedBy(@Param("ownerName") String ownerName, Pageable pageable);
+
+    /** The received list, walked back on the same {@code (createdAt, id)} cursor as the sent one. */
+    @Query("""
+            select t from Transfer t
+            where t.toAccountId in (select a.id from Account a where a.ownerName = :ownerName)
+              and (t.createdAt < :before or (t.createdAt = :before and t.id < :beforeId))
+            order by t.createdAt desc, t.id desc
+            """)
+    List<Transfer> findReceivedByBefore(@Param("ownerName") String ownerName, @Param("before") Instant before,
+                                        @Param("beforeId") UUID beforeId, Pageable pageable);
+
+    /**
      * The same list, starting after the cursor of the last row the caller already has. The
      * comparison uses the same (createdAt, id) pair the list is ordered by: timestamps are not
      * unique, so a boundary that compared only createdAt would drop every row sharing that instant

@@ -66,13 +66,18 @@ public class TransferController {
         return ResponseEntity.status(status).body(response);
     }
 
+    /**
+     * The caller's transfers, newest first, in one direction: {@code sent} (the default, and what the
+     * console shows) or {@code received}, which is how an account sees money that arrived in it.
+     */
     @GetMapping("/transfers")
     public List<TransferListEntry> transfers(@RequestHeader("X-Caller-Id") String caller,
+                                             @RequestParam(defaultValue = "sent") String direction,
                                              @RequestParam(required = false) Integer limit,
                                              @RequestParam(required = false)
                                              @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant before,
                                              @RequestParam(required = false) UUID beforeId) {
-        return transfers.transfersSentBy(caller, limit, before, beforeId);
+        return transfers.transfersFor(caller, direction, limit, before, beforeId);
     }
 
     @GetMapping("/transfers/{id}")
