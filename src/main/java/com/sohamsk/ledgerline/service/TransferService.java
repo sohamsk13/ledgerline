@@ -1,5 +1,7 @@
 package com.sohamsk.ledgerline.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sohamsk.ledgerline.api.AccountResponse;
 import com.sohamsk.ledgerline.api.AccountSummary;
 import com.sohamsk.ledgerline.api.TransferRequest;
@@ -20,6 +22,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Currency;
 import java.util.List;
 import java.util.Optional;
@@ -39,6 +43,8 @@ public class TransferService {
 
     /** Transfers per page when the caller does not ask for a size. */
     private static final int DEFAULT_PAGE_SIZE = 100;
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     /** The two directions the transfer list can be read in. */
     private static final String SENT = "sent";
@@ -395,9 +401,24 @@ public class TransferService {
         }
     }
 
+    /**
+     * The event body a consumer sees. It is written by the JSON writer rather than assembled from
+     * strings, because the reference is caller-supplied text: a quote or a backslash in it would
+     * otherwise break the document the outbox stores. The reference is part of the event because a
+     * consumer that only knows the amounts cannot tell what the money was for.
+     */
     private String payload(Transfer transfer) {
-        return "{\"transferId\":\"" + transfer.getId() + "\",\"fromAccountId\":\"" + transfer.getFromAccountId()
-                + "\",\"toAccountId\":\"" + transfer.getToAccountId() + "\",\"amountMinor\":"
-                + transfer.getAmountMinor() + ",\"currency\":\"" + transfer.getCurrency() + "\"}";
+        Map<String, Object> event = new LinkedHashMap<>();
+        event.put("transferId", transfer.getId().toString());
+        event.put("fromAccountId", transfer.getFromAccountId().toString());
+        event.put("toAccountId", transfer.getToAccountId().toString());
+        event.put("amountMinor", transfer.getAmountMinor());
+        event.put("currency", transfer.getCurrency());
+        event.put("reference", transfer.getReference());
+        try {
+            return JSON.writeValueAsString(event);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("transfer " + transfer.getId() + " could not be serialized", e);
+        }
     }
 }
