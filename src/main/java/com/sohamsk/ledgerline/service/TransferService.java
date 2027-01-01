@@ -349,8 +349,15 @@ public class TransferService {
         // If the transfer being reversed is itself a reversal, undoing it puts the transfer it
         // undid back in force. Leaving that one marked REVERSED would have the ledger say the
         // transfer was undone while its money is where it started.
-        transfers.findReversedBy(transferId).ifPresent(undone -> undone.markRestored());
-        outbox.save(new OutboxEvent(reversal.getId(), "transfer.reversed", payload(reversal)));
+        Optional<Transfer> restored = transfers.findReversedBy(transferId);
+        restored.ifPresent(Transfer::markRestored);
+        outbox.save(new OutboxEvent(reversal.getId(), "transfer.reversed", reversalPayload(reversal, transferId)));
+        // The restored row changes state without a new posting, so without an event of its own the
+        // stream would end with a transfer a consumer still believes is reversed while its money is
+        // back where it started. It names the reversal that put it back in force, for the same reason
+        // the reversal names the transfer it undid.
+        restored.ifPresent(undone -> outbox.save(
+                new OutboxEvent(undone.getId(), "transfer.restored", restoredPayload(undone, reversal.getId()))));
         count("ledgerline.transfers.reversed");
 
         return TransferResponse.forTransfer(reversal, false);
@@ -408,6 +415,27 @@ public class TransferService {
      * consumer that only knows the amounts cannot tell what the money was for.
      */
     private String payload(Transfer transfer) {
+        return write(eventFor(transfer), transfer);
+    }
+
+    /**
+     * A reversal's event names the transfer it undid. The reference already said so in prose, but a
+     * consumer had to parse "reversal of <id>" out of it to find the transfer the event is about.
+     */
+    private String reversalPayload(Transfer reversal, UUID reversedTransferId) {
+        Map<String, Object> event = eventFor(reversal);
+        event.put("reverses", reversedTransferId.toString());
+        return write(event, reversal);
+    }
+
+    /** A restore's event names the reversal that put the transfer back in force. */
+    private String restoredPayload(Transfer restored, UUID restoredBy) {
+        Map<String, Object> event = eventFor(restored);
+        event.put("restoredBy", restoredBy.toString());
+        return write(event, restored);
+    }
+
+    private static Map<String, Object> eventFor(Transfer transfer) {
         Map<String, Object> event = new LinkedHashMap<>();
         event.put("transferId", transfer.getId().toString());
         event.put("fromAccountId", transfer.getFromAccountId().toString());
@@ -415,6 +443,10 @@ public class TransferService {
         event.put("amountMinor", transfer.getAmountMinor());
         event.put("currency", transfer.getCurrency());
         event.put("reference", transfer.getReference());
+        return event;
+    }
+
+    private static String write(Map<String, Object> event, Transfer transfer) {
         try {
             return JSON.writeValueAsString(event);
         } catch (JsonProcessingException e) {
