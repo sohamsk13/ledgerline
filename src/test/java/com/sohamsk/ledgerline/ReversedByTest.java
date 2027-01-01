@@ -122,4 +122,28 @@ class ReversedByTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.reversedBy").doesNotExist());
     }
+
+    @Test
+    @DisplayName("the transfer list carries the same pointer, so a reversed row can be followed")
+    void listRowsCarryTheReversal() throws Exception {
+        String original = send();
+        MvcResult reversal = mvc.perform(post("/api/v1/transfers/" + original + "/reverse")
+                        .header("X-Caller-Id", "Alice"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String reversalId = json.readTree(reversal.getResponse().getContentAsString()).get("id").asText();
+
+        // Alice sent one transfer and it was reversed, so her list has the original pointing at the
+        // reversal. Bob's list has the reversal itself, which was not reversed and points at nothing.
+        mvc.perform(get("/api/v1/transfers").header("X-Caller-Id", "Alice"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].status").value("REVERSED"))
+                .andExpect(jsonPath("$[0].reversedBy").value(reversalId));
+
+        mvc.perform(get("/api/v1/transfers").header("X-Caller-Id", "Bob"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].reversedBy").doesNotExist());
+    }
 }
