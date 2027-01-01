@@ -8,6 +8,7 @@ import com.sohamsk.ledgerline.api.AccountResponse;
 import com.sohamsk.ledgerline.api.TransferRequest;
 import com.sohamsk.ledgerline.api.TransferResponse;
 import com.sohamsk.ledgerline.domain.OutboxEvent;
+import com.sohamsk.ledgerline.domain.TransferStatus;
 import com.sohamsk.ledgerline.repo.AccountRepository;
 import com.sohamsk.ledgerline.repo.LedgerEntryRepository;
 import com.sohamsk.ledgerline.repo.OutboxEventRepository;
@@ -92,5 +93,22 @@ class OutboxPayloadTest {
 
         assertThat(payload.get("reference").asText()).isEqualTo("reversal of " + transfer.id());
         assertThat(payload.get("amountMinor").asLong()).isEqualTo(800);
+        assertThat(payload.get("reverses").asText()).isEqualTo(transfer.id().toString());
+    }
+
+    @Test
+    @DisplayName("undoing a reversal announces that the transfer it undid is back in force")
+    void restoringATransferIsAnnounced() throws Exception {
+        TransferResponse transfer = service.transfer(
+                new TransferRequest(alice.id(), bob.id(), 800, "INR", "to undo"), "payload-3");
+        TransferResponse reversal = service.reverse(transfer.id());
+        TransferResponse undo = service.reverse(reversal.id());
+
+        JsonNode payload = payloadOf("transfer.restored");
+
+        assertThat(payload.get("transferId").asText()).isEqualTo(transfer.id().toString());
+        assertThat(payload.get("restoredBy").asText()).isEqualTo(undo.id().toString());
+        assertThat(transfers.findById(transfer.id()).orElseThrow().getStatus()).isEqualTo(TransferStatus.COMPLETED);
+        assertThat(transfers.findById(transfer.id()).orElseThrow().getReversedBy()).isNull();
     }
 }

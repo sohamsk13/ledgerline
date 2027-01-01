@@ -45,6 +45,9 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 class LedgerInvariantTest {
 
+    /** The events that announce a posting: every transfer has exactly one of these. */
+    private static final Set<String> POSTING_EVENTS = Set.of("transfer.completed", "transfer.reversed");
+
     @Autowired
     private TransferService service;
     @Autowired
@@ -114,18 +117,29 @@ class LedgerInvariantTest {
     /**
      * The outbox row is written in the same transaction as the posting, so a committed transfer can
      * never exist without its event - and a retry that replays an idempotent request must not write a
-     * second one. One transfer, one event.
+     * second one. One transfer, one posting event.
+     *
+     * <p>A transfer whose state changes after it was posted is the one exception: a reversal that is
+     * itself reversed puts the transfer back in force, and that change is announced with a
+     * {@code transfer.restored} event rather than left for a consumer to infer. Nothing else may be
+     * written about a transfer after its posting.
      */
     private void assertEveryTransferPublishedExactlyOneEvent() {
-        Map<UUID, Long> eventsPerTransfer = new HashMap<>();
-        outbox.findAll().forEach(event -> eventsPerTransfer.merge(event.getAggregateId(), 1L, Long::sum));
+        Map<UUID, List<String>> eventsPerTransfer = new HashMap<>();
+        outbox.findAll().forEach(event -> eventsPerTransfer
+                .computeIfAbsent(event.getAggregateId(), id -> new ArrayList<>())
+                .add(event.getEventType()));
 
         Set<UUID> transferIds = new HashSet<>();
         for (Transfer transfer : transfers.findAll()) {
             transferIds.add(transfer.getId());
-            assertThat(eventsPerTransfer.getOrDefault(transfer.getId(), 0L))
-                    .as("outbox events for transfer %s", transfer.getId())
+            List<String> events = eventsPerTransfer.getOrDefault(transfer.getId(), List.of());
+            assertThat(events.stream().filter(POSTING_EVENTS::contains).count())
+                    .as("posting events for transfer %s", transfer.getId())
                     .isEqualTo(1L);
+            assertThat(events.stream().filter(type -> !POSTING_EVENTS.contains(type)).toList())
+                    .as("later events for transfer %s", transfer.getId())
+                    .allMatch("transfer.restored"::equals);
         }
         assertThat(eventsPerTransfer.keySet()).as("an event whose transfer does not exist")
                 .isSubsetOf(transferIds);
