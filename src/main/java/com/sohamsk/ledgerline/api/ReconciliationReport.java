@@ -8,10 +8,11 @@ public record ReconciliationReport(
         Instant runAt,
         int accountsChecked,
         List<Drift> drifts,
-        List<UnbalancedTransfer> unbalancedTransfers) {
+        List<UnbalancedTransfer> unbalancedTransfers,
+        List<UnresolvedReversal> unresolvedReversals) {
 
     public boolean balanced() {
-        return drifts.isEmpty() && unbalancedTransfers.isEmpty();
+        return drifts.isEmpty() && unbalancedTransfers.isEmpty() && unresolvedReversals.isEmpty();
     }
 
     /**
@@ -36,5 +37,18 @@ public record ReconciliationReport(
             int creditLegs,
             long debitTotalMinor,
             long creditTotalMinor) {
+    }
+
+    /**
+     * A transfer that says it was reversed but does not name a reversal that exists. The money moved,
+     * both legs are there and every balance agrees, so neither check above can see this: the row just
+     * points at nothing. {@code reason} is {@code no_reversal_named} when the row is REVERSED with no
+     * pointer at all, and {@code reversal_missing} when the pointer names a transfer that is not in
+     * the ledger.
+     */
+    public record UnresolvedReversal(
+            UUID transferId,
+            UUID reversedBy,
+            String reason) {
     }
 }

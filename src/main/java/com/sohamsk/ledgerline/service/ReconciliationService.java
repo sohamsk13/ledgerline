@@ -3,8 +3,11 @@ package com.sohamsk.ledgerline.service;
 import com.sohamsk.ledgerline.api.ReconciliationReport;
 import com.sohamsk.ledgerline.domain.Account;
 import com.sohamsk.ledgerline.domain.Direction;
+import com.sohamsk.ledgerline.domain.Transfer;
+import com.sohamsk.ledgerline.domain.TransferStatus;
 import com.sohamsk.ledgerline.repo.AccountRepository;
 import com.sohamsk.ledgerline.repo.LedgerEntryRepository;
+import com.sohamsk.ledgerline.repo.TransferRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,14 +42,17 @@ public class ReconciliationService {
 
     private final AccountRepository accounts;
     private final LedgerEntryRepository entries;
+    private final TransferRepository transfers;
     private final MeterRegistry registry;
 
     private final AtomicInteger driftedAccounts = new AtomicInteger();
     private final AtomicReference<ReconciliationReport> lastScheduled = new AtomicReference<>();
 
-    public ReconciliationService(AccountRepository accounts, LedgerEntryRepository entries, MeterRegistry registry) {
+    public ReconciliationService(AccountRepository accounts, LedgerEntryRepository entries,
+                                 TransferRepository transfers, MeterRegistry registry) {
         this.accounts = accounts;
         this.entries = entries;
+        this.transfers = transfers;
         this.registry = registry;
     }
 
@@ -112,6 +118,38 @@ public class ReconciliationService {
         return unbalanced;
     }
 
+    /**
+     * Transfers that say they were reversed but do not name a reversal that is in the ledger. This is
+     * the one broken state the two checks above cannot reach: the money moved, both legs are there and
+     * every balance agrees, so the row simply points at nothing and the client's link to the
+     * compensating transfer goes nowhere. It takes a bug or a hand-edited row to produce, which is
+     * exactly the kind of thing a reconciliation job is for.
+     */
+    @Transactional(readOnly = true)
+    public List<ReconciliationReport.UnresolvedReversal> unresolvedReversals() {
+        List<Transfer> all = transfers.findAll();
+        Set<UUID> known = new HashSet<>();
+        for (Transfer transfer : all) {
+            known.add(transfer.getId());
+        }
+
+        List<ReconciliationReport.UnresolvedReversal> unresolved = new ArrayList<>();
+        for (Transfer transfer : all) {
+            if (transfer.getStatus() != TransferStatus.REVERSED) {
+                continue;
+            }
+            UUID reversal = transfer.getReversedBy();
+            if (reversal == null) {
+                unresolved.add(new ReconciliationReport.UnresolvedReversal(transfer.getId(), null,
+                        "no_reversal_named"));
+            } else if (!known.contains(reversal)) {
+                unresolved.add(new ReconciliationReport.UnresolvedReversal(transfer.getId(), reversal,
+                        "reversal_missing"));
+            }
+        }
+        return unresolved;
+    }
+
     @Transactional(readOnly = true)
     public ReconciliationReport reconcile() {
         Map<UUID, Long> netByAccount = new HashMap<>();
@@ -130,7 +168,7 @@ public class ReconciliationService {
         }
 
         ReconciliationReport report = new ReconciliationReport(Instant.now(), all.size(), List.copyOf(drifts),
-                unbalancedTransfers());
+                unbalancedTransfers(), unresolvedReversals());
         if (report.balanced()) {
             log.info("reconciliation clean across {} accounts", report.accountsChecked());
         } else {
