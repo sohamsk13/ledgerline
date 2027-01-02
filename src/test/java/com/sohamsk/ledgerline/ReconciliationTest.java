@@ -11,6 +11,7 @@ import com.sohamsk.ledgerline.repo.OutboxEventRepository;
 import com.sohamsk.ledgerline.repo.TransferRepository;
 import com.sohamsk.ledgerline.service.ReconciliationService;
 import com.sohamsk.ledgerline.service.TransferService;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -111,5 +112,39 @@ class ReconciliationTest {
         assertThat(drift.accountId()).isEqualTo(alice.id());
         assertThat(drift.deltaMinor()).isEqualTo(700);
         assertThat(drift.storedBalanceMinor() - drift.ledgerBalanceMinor()).isEqualTo(700);
+    }
+
+    @Test
+    @DisplayName("a transfer marked reversed whose reversal is not in the ledger is named")
+    void reportsAReversalThatDoesNotExist() {
+        var transfer = service.transfer(new TransferRequest(alice.id(), bob.id(), 25_000, "INR", "one"), "key-1");
+        service.reverse(transfer.id());
+        // A pointer written to the wrong id, or a reversal row deleted by hand. The money moved and
+        // both legs are there, so the balance and leg checks both pass and only this check sees it.
+        jdbc.update("update transfers set reversed_by = ? where id = ?", UUID.randomUUID(), transfer.id());
+
+        ReconciliationReport report = reconciliation.reconcile();
+
+        assertThat(report.balanced()).isFalse();
+        assertThat(report.unresolvedReversals()).hasSize(1);
+        ReconciliationReport.UnresolvedReversal unresolved = report.unresolvedReversals().get(0);
+        assertThat(unresolved.transferId()).isEqualTo(transfer.id());
+        assertThat(unresolved.reversedBy()).isNotNull();
+        assertThat(unresolved.reason()).isEqualTo("reversal_missing");
+    }
+
+    @Test
+    @DisplayName("a transfer marked reversed with no reversal named at all is reported too")
+    void reportsAReversedTransferWithNoPointer() {
+        var transfer = service.transfer(new TransferRequest(alice.id(), bob.id(), 25_000, "INR", "one"), "key-1");
+        service.reverse(transfer.id());
+        jdbc.update("update transfers set reversed_by = null where id = ?", transfer.id());
+
+        ReconciliationReport report = reconciliation.reconcile();
+
+        assertThat(report.balanced()).isFalse();
+        assertThat(report.unresolvedReversals()).hasSize(1);
+        assertThat(report.unresolvedReversals().get(0).transferId()).isEqualTo(transfer.id());
+        assertThat(report.unresolvedReversals().get(0).reason()).isEqualTo("no_reversal_named");
     }
 }
